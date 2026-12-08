@@ -1,0 +1,46 @@
+# Build stock AERMOD from EPA's source and run two of EPA's test cases, on Linux, macOS and Windows.
+#
+# There is no wrapper yet (docs/feasibility.md). Until there is, this checks that EPA's source, at the pinned
+# checksum, builds with gfortran on all three platforms, and that two small EPA test cases (tests/epa: aertest, point
+# sources; testgas, gas deposition) match EPA's reference files to within 0.2% of each file's peak. On macOS 14 with
+# gfortran 16 they match exactly. The wrapper's suite joins this when the exchange mode exists.
+
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  stock:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    name: stock AERMOD 26135 on ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: fortran-lang/setup-fortran@v1
+        with:
+          compiler: gcc
+          version: 13
+      - name: Build stock AERMOD from EPA's source
+        run: tools/build_stock.sh build/stock
+      - name: Run EPA's small test cases
+        run: |
+          tools/run_epa_cases.sh build/stock/aermod tests/epa build/epa
+          cat build/epa/times.tsv
+      - name: Compare with EPA's reference files
+        run: python -I tools/compare_epa_cases.py tests/epa/reference build/epa build/epa/compare.tsv --fail-above 0.002
+      - if: always()
+        name: Comparison table
+        run: cat build/epa/compare.tsv || true

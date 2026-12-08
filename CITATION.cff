@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use aermod-bmi in your work, please cite it as below."
+title: "aermod-bmi: EPA's AERMOD stepped one hour at a time through the Basic Model Interface"
+type: software
+authors:
+  - family-names: Sommerlot
+    given-names: Andrew
+    affiliation: Northline Hydrology
+license: BSD-3-Clause
+repository-code: "https://github.com/northlinehydrology/aermod-bmi"
+keywords:
+  - air quality
+  - atmospheric dispersion
+  - deposition
+  - AERMOD
+  - Basic Model Interface
+  - BMI
+  - model coupling
+references:
+  - type: software
+    title: "AERMOD"
+    authors:
+      - name: "U.S. Environmental Protection Agency"
+    url: "https://www.epa.gov/scram/air-quality-dispersion-modeling-preferred-and-recommended-models"
+  - type: report
+    title: "AERMOD: Description of Model Formulation"
+    authors:
+      - name: "U.S. Environmental Protection Agency"
+    year: 2004
+    number: "EPA-454/R-03-004"

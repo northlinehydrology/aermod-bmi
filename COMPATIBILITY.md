@@ -1,0 +1,26 @@
+# AERMOD versions
+
+aermod-bmi will patch EPA's AERMOD source and step its hour loop, so it depends on exactly where that loop reads its
+inputs and holds its results. A version is supported only when its source has been read for that, the patch applies,
+and the tests pass on it. The build script pins EPA's source zip by checksum.
+
+| AERMOD | AERMET | Status | Tested on |
+|---|---|---|---|
+| 26135 | 26135 | **Read** (docs/feasibility.md); stock build checked. No wrapper yet | macOS 14 arm64, gfortran 16.1: all 61 EPA test cases run, 164 of 205 reference files identical, the rest within 0.2% of each file's peak. CI: Ubuntu, macOS 15 and Windows, gfortran 13, two small EPA cases |
+| 24142 and earlier | | Not supported: not read | — |
+
+## Policy
+
+- A new AERMOD release is added when its hour loop, hourly-emissions path and result arrays have been read against
+  the patch, the patch applies, and EPA's test cases pass on all three platforms. Then the pinned checksum moves.
+- EPA's reference outputs come from EPA's own build. Ours differ from them in the last digits on some cases because
+  of the compiler and maths library, not the code (turning off fused multiply-add on Apple silicon changes very
+  little). The wrapper is held to our own stock build byte for byte; EPA's references are a platform check with the
+  stated tolerance.
+- EPA sometimes replaces a file at the same address. A checksum mismatch stops the build until the new source has
+  been read.
+
+## Platforms
+
+AERMOD is Fortran 90 with fixed-form source and builds with gfortran on Linux, macOS (Apple silicon and Intel) and
+Windows. EPA's build script links statically (`-static`), which macOS doesn't support; ours links normally.

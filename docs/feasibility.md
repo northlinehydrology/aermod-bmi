@@ -16,7 +16,7 @@ The conditions:
 1. **Nitrate deposition isn't in AERMOD.** AERMOD's NO2 options (ARM2, OLM, PVMRM, GRSM, TTRM) only
    convert NO to NO2. Nothing turns NOx into nitric acid or nitrate. Depositing nitrogen as HNO3 means
    running HNO3 as its own pollutant, with an emission rate equal to NOx times an assumed conversion
-   fraction [A], in a second AERMOD process (AERMOD runs one pollutant per run).
+   fraction (an assumption), in a second AERMOD process (AERMOD runs one pollutant per run).
 2. **Gas deposition is a non-default, ALPHA-flagged option.** `GASDEPDF`, `GASDEPVD`, `GDLANUSE` and
    `GDSEASON` are refused under DFAULT (error 196) and without `MODELOPT ALPHA` (error 198)
    (`coset.f:744-776`; messages at `modules.f:2173-2182`). Concentrations, the control signal, stay
@@ -80,10 +80,10 @@ changes rise as well as rate.
 - **Grid:** receptors are points (BMI `points` or `unstructured`); summing to HRUs and the in-basin
   total, and the balance against emissions, happens in the coupling layer.
 
-## Weather from the study's one record
+## Weather from one record
 
 AERMOD reads AERMET's two hourly files (surface `.SFC`, profile `.PFL`) through `METEXT`. Keeping
-that is the faithful path: AERMET runs as a step in the study's forcing build, and AERMOD reads its
+that is the faithful path: AERMET runs as a step in the coupled study's weather build, and AERMOD reads its
 output. No met is set through BMI.
 
 AERMET's `ONSITE` / `PROG` pathway reads a user-formatted ASCII file (AERMET user guide §1.1, §3.5)
@@ -101,7 +101,7 @@ day without one gets no convective calculations, and AERMOD computes nothing for
   for the time conversion (guide §3.7.4, p. 3-58).
 
 Either is a declared added source in the one weather record. Whether AORC's winds are good enough
-for dispersion (calms, stable night hours) is the separate ASOS check already agreed.
+for dispersion (calms, stable night hours) is a separate check, against a nearby ASOS station.
 
 ## Stops and errors
 
@@ -130,8 +130,9 @@ compared with EPA's reference files, headers skipped (`tools/compare_epa_cases.p
 | identical | 164 of 205 |
 | differ | 41 |
 
-The 41 are numerical, not logic: the worst difference in any file is about 0.1% of that file's peak
-value (RLINE road cases: 255 against a peak of 316,000; capped stack: 1.1 against 1,015). Single
+The 41 are numerical, not logic: the worst difference in any file is under 0.2% of that file's peak
+value (RLINE road cases: 0.18% at most, e.g. 255 against a peak of 316,000; capped stack: 1.1
+against 1,015). Single
 receptor-hours can differ more in relative terms (capped stack STACK1C: 19.36 against 20.43). Most
 are in the last printed digit. Building with `-ffp-contract=off` (no fused multiply-add) changed the
 counts very little, so the source is the compiler and maths library (EPA's references are from
@@ -172,8 +173,8 @@ calibration and ensembles.
    - HOUREMIS given as a file and the same values given through `set_value` give identical output;
    - pausing, branching and resuming give the same result as an unbroken run.
 4. **Two processes for NOx:** one for NOx/NO2 concentration (regulatory options; the control
-   signal), one for HNO3 deposition (ALPHA gas deposition, conversion fraction [A] in the
-   sensitivity table). Drift PM as particle deposition in its own run.
+   signal), one for HNO3 deposition (ALPHA gas deposition, conversion fraction an assumption that goes
+   in the study's sensitivity analysis). Drift PM as particle deposition in its own run.
 5. **Pin and audit:** pinned to EPA's version; each new release is a deliberate upgrade with the
    test cases rerun.
 
