@@ -64,12 +64,14 @@ def make_case(work: Path) -> Path:
     return work
 
 
-def write_config(work: Path, name: str, exe: Path | None = None) -> Path:
+def write_config(work: Path, name: str, exe: Path | None = None, run_dir: str | None = None) -> Path:
     """A TOML config that runs ``name`` with its main output in Outputs/, as EPA's suite does."""
     cfg = work / f"{name}.toml"
     text = f'input = "inputs/{name}.inp"\noutput = "../Outputs/{name}.out"\n'
     if exe is not None:
         text += f'executable = "{Path(exe).as_posix()}"\n'
+    if run_dir is not None:
+        text += f'run_dir = "{run_dir}"\n'
     cfg.write_text(text)
     return cfg
 
