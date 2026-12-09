@@ -1,0 +1,108 @@
+name: publish
+# Push a tag v* (for example v0.1.0) to release:
+#
+# - build: on Linux, the tag must match the package version, pyproject.toml, CITATION.cff and a CHANGELOG.md heading;
+#   AERMOD is built from EPA's source, stock and with the exchange mode, and the tests run against both; the source
+#   and a pure wheel are built and checked with twine.
+# - check: on Linux, macOS and Windows, the wheel is installed alone into a new environment, its own `aermod-bmi
+#   build` builds AERMOD, and the whole test suite runs against that (tools/check_wheel.py).
+# - pypi: both go to PyPI by trusted publishing (no stored token) from the environment pypi (project aermod-bmi,
+#   owner northlinehydrology, workflow publish.yml).
+# - github-release: the tag gets a GitHub release with its notes from that version's section of CHANGELOG.md, which
+#   Zenodo archives with a DOI.
+#
+# The wheel holds no AERMOD: users build it with `aermod-bmi build` (EPA's source, downloaded and checked).
+on:
+  push:
+    tags: ["v*"]
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: gfortran
+        run: sudo apt-get update -q && sudo apt-get install -y -q gfortran
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked
+      - name: The tag matches the package version
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          test "$v" = "$(uv run python -c 'import aermod_bmi; print(aermod_bmi.__version__)')"
+          grep -q "^version = \"$v\"" pyproject.toml
+          grep -q "^version: $v$" CITATION.cff
+          grep -q "^## $v " CHANGELOG.md
+      - name: Build AERMOD, stock and with the exchange mode
+        run: |
+          tools/build_aermod.sh build/stock
+          tools/build_aermod.sh --exchange build/exchange
+      - name: Tests
+        env:
+          AERMOD_BMI_REQUIRE: "1"
+        run: uv run pytest -q
+      - run: |
+          uv build
+          uvx twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  check:
+    needs: build
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: gfortran (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q gfortran
+      - if: runner.os != 'Linux'
+        uses: fortran-lang/setup-fortran@v1
+        with:
+          compiler: gcc
+          version: 13
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked
+      - name: Stock AERMOD, for the tests' comparisons
+        run: tools/build_aermod.sh build/stock
+      - name: The wheel, installed alone, building its own AERMOD, run against the suite
+        run: uv run python tools/check_wheel.py --stock build/stock/aermod --out wheels
+
+  pypi:
+    needs: [build, check]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/aermod-bmi/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - run: ls -l dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          awk -v h="## $v " 'index($0,h)==1{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "aermod-bmi $v" --notes-file notes.md

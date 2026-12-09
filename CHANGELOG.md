@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.1.0 (2026-12-09)
+
+First release, for AERMOD 26135.
+
+- Release workflow (`publish.yml`): a tag `v*` builds AERMOD and runs the tests, installs the wheel alone on Linux,
+  macOS and Windows where it builds its own AERMOD and runs the whole suite (`tools/check_wheel.py`), and publishes
+  to PyPI by trusted publishing. CI installs Ubuntu's own gfortran.
+- A run that AERMOD stops before its first hour (a setup error, or `RUNORNOT NOT`) is reported as such, with where
+  AERMOD's messages are.
 - Branching: `AermodBmi.branch(run_dir)` duplicates a paused AERMOD with `fork`, and the copy goes on in a copy of
   the run folder (docs/exchange.md, Branching). Files AERMOD reads hour by hour get descriptors of their own at the
   same offset; files it writes are opened again in the copy. A branch, and the run it came from, write exactly

@@ -234,3 +234,42 @@ def test_initialize_from_an_input_file(exchange_exe, tmp_path, monkeypatch):
     m.update_until(6)
     m.finalize()
     assert (work / "inputs" / "testgas.out").exists()
+
+
+@pytest.mark.parametrize("old,new", [("MODELOPT  CONC   FLAT", "MODELOPT  CONC   FLAT\n   FROBNICATE 1"),
+                                     ("RUNORNOT RUN", "RUNORNOT NOT")])
+def test_aermod_stopping_at_setup_is_reported(exchange_exe, tmp_path, old, new):
+    work = make_case(tmp_path / "case")
+    inp = work / "inputs" / "aertest.inp"
+    inp.write_text(inp.read_text().replace(old, new))
+    with pytest.raises(ExchangeError, match="before its first hour") as e:
+        start(exchange_exe, work, "aertest")
+    assert "aertest.out" in str(e.value)
+
+
+def test_run_dir_must_hold_the_input(exchange_exe, tmp_path):
+    work = make_case(tmp_path / "case")
+    cfg = write_config(work, "aertest", exchange_exe, run_dir="meteorology")
+    with pytest.raises(ValueError, match="isn't inside the run folder"):
+        AermodBmi().initialize(str(cfg))
+
+
+def test_mixed_source_types_and_no_op_updates(exchange_exe, tmp_path):
+    """A stack and an area source: the emission rate's units say which is which. update_until the current hour
+    does nothing."""
+    work = make_case(tmp_path / "case")
+    inp = work / "inputs" / "aertest.inp"
+    text = inp.read_text()
+    i = text.index("SO BUILDHGT")
+    inp.write_text(text[:i] + "   LOCATION  AREA1  AREA  100.0  0.0  0.0\n"
+                              "   SRCPARAM  AREA1  0.001  2.0  50.0  50.0\n" + text[i:])
+    m = start(exchange_exe, work, "aertest")
+    try:
+        assert m.get_var_units(Q) == "g s-1 | g s-1 m-2 (by source type)"
+        m.update_until(0)
+        assert m.get_current_time() == 0
+        m.update_until(3.0)
+        m.update_until(3)
+        assert m.get_current_time() == 3 and value(m, Q).tolist() == [500.0, 0.001]
+    finally:
+        m.finalize()
