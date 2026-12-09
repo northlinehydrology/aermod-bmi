@@ -26,7 +26,7 @@
 !!    AERMOD's own console messages go to exchange.log in the run folder.
 !!    The protocol follows swatplus-bmi's (docs/exchange.md).
 
-      use, intrinsic :: iso_c_binding, only : c_int, c_char, c_size_t, c_double
+      use, intrinsic :: iso_c_binding, only : c_int, c_char, c_size_t, c_double, c_null_char
       use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_is_nan, ieee_value, ieee_quiet_nan
 
       implicit none
@@ -87,7 +87,51 @@
           integer(c_size_t), value :: n
           integer(c_int) :: axc_write_line
         end function axc_write_line
+        function axc_fork () bind(c, name="axc_fork")
+          import :: c_int
+          integer(c_int) :: axc_fork
+        end function axc_fork
+        function axc_map_path (old_root, new_root, path, out, outlen) bind(c, name="axc_map_path")
+          import :: c_int, c_char
+          character(kind=c_char), dimension(*), intent(in) :: old_root, new_root, path
+          character(kind=c_char), dimension(*) :: out
+          integer(c_int), value :: outlen
+          integer(c_int) :: axc_map_path
+        end function axc_map_path
+        function axc_chdir_mapped (old_root, new_root) bind(c, name="axc_chdir_mapped")
+          import :: c_int, c_char
+          character(kind=c_char), dimension(*), intent(in) :: old_root, new_root
+          integer(c_int) :: axc_chdir_mapped
+        end function axc_chdir_mapped
+        function axc_remap_read (fd, path) bind(c, name="axc_remap_read")
+          import :: c_int, c_char
+          integer(c_int), value :: fd
+          character(kind=c_char), dimension(*), intent(in) :: path
+          integer(c_int) :: axc_remap_read
+        end function axc_remap_read
+        function axc_detach (err_path) bind(c, name="axc_detach")
+          import :: c_int, c_char
+          character(kind=c_char), dimension(*), intent(in) :: err_path
+          integer(c_int) :: axc_detach
+        end function axc_detach
+        function axc_open (path, for_write) bind(c, name="axc_open")
+          import :: c_int, c_char
+          character(kind=c_char), dimension(*), intent(in) :: path
+          integer(c_int), value :: for_write
+          integer(c_int) :: axc_open
+        end function axc_open
+        function axc_dup2 (from, to) bind(c, name="axc_dup2")
+          import :: c_int
+          integer(c_int), value :: from, to
+          integer(c_int) :: axc_dup2
+        end function axc_dup2
+        subroutine axc_close (fd) bind(c, name="axc_close")
+          import :: c_int
+          integer(c_int), value :: fd
+        end subroutine axc_close
       end interface
+
+      integer, parameter :: unit_max = 100000   !! highest unit number a branch looks at (AERMOD's start at 100)
 
       contains
 
@@ -349,6 +393,18 @@
         case ("ping")
           call reply ("@ok")
 
+        case ("flush")
+          !! everything AERMOD has written, on disk, so a copy of the run folder is whole
+          call flush_units
+          call reply ("@ok")
+
+        case ("branch")
+          if (at_end) then
+            call reply ("@error the run has ended; nothing left to branch")
+          else
+            call branch (line)
+          end if
+
         case ("echo")
           !! the array sent, sent back: a check of the channel itself
           read (line, *, iostat=ios) word, n
@@ -594,6 +650,178 @@
       end select
 
       end subroutine put
+
+!!    --------------------------------------------------------------------
+      subroutine flush_units
+
+      integer :: u
+      logical :: op
+
+      do u = 1, unit_max
+        if (u == 5) cycle
+        inquire (unit=u, opened=op)
+        if (op) flush (u)
+      end do
+
+      end subroutine flush_units
+
+!!    --------------------------------------------------------------------
+      subroutine branch (line)
+
+!!    branch "<old root>" "<new root>" "<command fifo>" "<reply fifo>"
+!!
+!!    duplicates this paused AERMOD with fork. The caller first sends flush
+!!    and copies the run folder <old root> to <new root>. The parent replies
+!!    @branched <pid> and goes on as before. The child moves to its working
+!!    folder's place in <new root>; gives each file it reads (ACTION='READ':
+!!    meteorology, hourly emissions, background, ozone, NOx) a descriptor of
+!!    its own at the same offset, so the two processes' reads no longer move
+!!    each other; closes each file it writes and opens it again, at its end,
+!!    in <new root>; then talks over the two named pipes and replies there
+!!    with the same @paused line. Refused when AERMOD writes a file outside
+!!    <old root>, which the copy doesn't have. Not on Windows, which has no
+!!    fork.
+
+      character(len=*), intent(in) :: line
+      character(len=16) :: word
+      character(len=1024) :: old_root, new_root, fifo_in, fifo_out
+      character(len=2048) :: msg
+      character(len=4096) :: mapped
+      character(len=1024) :: nm
+      character(len=16) :: act, acc, frm
+      integer :: ios, u, k, rl, fd
+      integer(c_int) :: pid, rc
+      logical :: op, nd
+      !! written units, to open again after the move
+      integer, dimension(:), allocatable :: w_unit, w_recl
+      character(len=4096), dimension(:), allocatable :: w_name
+      character(len=16), dimension(:), allocatable :: w_acc, w_frm, w_act
+      integer :: nw
+
+      read (line, *, iostat=ios) word, old_root, new_root, fifo_in, fifo_out
+      if (ios /= 0) then
+        call reply ('@error branch needs "<old root>" "<new root>" "<command fifo>" "<reply fifo>"')
+        return
+      end if
+      call check_units (trim(old_root), trim(new_root), msg)
+      if (msg /= "") then
+        call reply ("@error can't branch: " // trim(msg))
+        return
+      end if
+
+      call flush_units
+      pid = axc_fork ()
+      if (pid < 0) then
+        call reply ("@error branching needs fork, which this platform doesn't have")
+        return
+      end if
+      if (pid > 0) then
+        call reply ("@branched " // itoa(int(pid)))
+        return
+      end if
+
+      !! the child. Its copies of the parent's channels go first, or the parent's
+      !! caller would never see the end of the parent's replies
+      call axc_close (bin_in)
+      call axc_close (bin_out)
+
+      !! files read: a descriptor of their own, at the same place. Files written:
+      !! remembered as the copy's path, and closed. Both before the move, while
+      !! relative names still lead to the parent's files
+      allocate (w_unit(0), w_recl(0), w_name(0), w_acc(0), w_frm(0), w_act(0))
+      nw = 0
+      do u = 1, unit_max
+        if (u == 5) cycle
+        inquire (unit=u, opened=op)
+        if (.not. op) cycle
+        inquire (unit=u, named=nd, name=nm, action=act, access=acc, form=frm, recl=rl)
+        if (.not. nd) cycle
+        rc = axc_map_path (trim(old_root) // c_null_char, trim(new_root) // c_null_char, &
+                           trim(nm) // c_null_char, mapped, len(mapped, kind=c_int))
+        if (rc < 0) error stop 4
+        k = index(mapped, c_null_char)
+        mapped = mapped(1:k-1)
+        if (trim(act) == "READ") then
+          fd = fnum(u)
+          if (axc_remap_read (int(fd, c_int), trim(mapped) // c_null_char) /= 0) error stop 4
+        else
+          close (u)
+          nw = nw + 1
+          w_unit = [w_unit, u]
+          w_recl = [w_recl, rl]
+          w_name = [character(len=4096) :: w_name, mapped]
+          w_acc = [character(len=16) :: w_acc, acc]
+          w_frm = [character(len=16) :: w_frm, frm]
+          w_act = [character(len=16) :: w_act, act]
+        end if
+      end do
+
+      if (axc_chdir_mapped (trim(old_root) // c_null_char, trim(new_root) // c_null_char) /= 0) error stop 4
+      rc = axc_detach ("exchange.err" // c_null_char)
+      do k = 1, nw
+        if (trim(w_acc(k)) == "STREAM") then
+          open (w_unit(k), file=trim(w_name(k)), access="stream", form=trim(w_frm(k)), &
+                action=trim(w_act(k)), position="append", status="old", iostat=ios)
+        else if (trim(w_acc(k)) == "DIRECT") then
+          open (w_unit(k), file=trim(w_name(k)), access="direct", form=trim(w_frm(k)), recl=w_recl(k), &
+                action=trim(w_act(k)), status="old", iostat=ios)
+        else
+          open (w_unit(k), file=trim(w_name(k)), access="sequential", form=trim(w_frm(k)), &
+                recl=w_recl(k), action=trim(w_act(k)), position="append", status="old", iostat=ios)
+        end if
+        if (ios /= 0) error stop 4
+      end do
+      write (6, '(a,i0,a)') "exchange: branched after hour ", hours_done, " from " // trim(old_root)
+
+      !! commands on standard input from the command pipe, so unit 5 reads them; replies to the reply pipe,
+      !! opened in the order the caller opens them
+      fd = axc_open (trim(fifo_in) // c_null_char, 0_c_int)
+      if (fd < 0) error stop 4
+      if (axc_dup2 (int(fd, c_int), 0_c_int) /= 0) error stop 4
+      call axc_close (int(fd, c_int))
+      bin_in = axc_dup (0_c_int)
+      bin_out = axc_open (trim(fifo_out) // c_null_char, 1_c_int)
+      if (bin_in < 0 .or. bin_out < 0) error stop 4
+      call reply ("@paused " // itoa(hours_done) // " " // itoa(hr_date))
+
+      end subroutine branch
+
+!!    --------------------------------------------------------------------
+      subroutine check_units (old_root, new_root, msg)
+
+!!    why a branch can't be made, or blank: a file AERMOD writes outside
+!!    old_root (the copy at new_root doesn't have it), or an open file whose
+!!    path can't be found
+
+      character(len=*), intent(in) :: old_root, new_root
+      character(len=*), intent(out) :: msg
+      character(len=4096) :: mapped
+      character(len=1024) :: nm
+      character(len=16) :: act
+      integer :: u
+      integer(c_int) :: rc
+      logical :: op, nd
+
+      msg = ""
+      do u = 1, unit_max
+        if (u == 5) cycle
+        inquire (unit=u, opened=op)
+        if (.not. op) cycle
+        inquire (unit=u, named=nd, name=nm, action=act)
+        if (.not. nd) cycle
+        rc = axc_map_path (old_root // c_null_char, new_root // c_null_char, trim(nm) // c_null_char, &
+                           mapped, len(mapped, kind=c_int))
+        if (rc < 0) then
+          msg = "can't find the path of " // trim(nm) // " (unit " // itoa(u) // ")"
+          return
+        end if
+        if (rc == 1 .and. trim(act) /= "READ") then
+          msg = trim(nm) // " is written outside the run folder " // old_root
+          return
+        end if
+      end do
+
+      end subroutine check_units
 
 !!    --------------------------------------------------------------------
       subroutine echo (n)
