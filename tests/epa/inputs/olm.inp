@@ -1,0 +1,44 @@
+** aermod-bmi: EPA's olm.inp (AERMOD 26135 test cases),
+** cut to 1-10 January 1999 (meteorology/anch10.*, ozone10.dat), 1-hour averages only, and
+** POLLUTID NO2 H1H, since AERMOD's 1-hour NO2 processing needs a full year.
+CO STARTING
+   TITLEONE AERMOD OLM Test Case - 35m Stack, 50g/s - OLM
+   MODELOPT CONC  FLAT  OLM
+   AVERTIME 1
+   POLLUTID NO2 H1H
+   OZONEVAL 40.  PPB
+   OZONEFIL ozone10.dat  ppb  (i2,3i3,f9.3)
+   NO2STACK 0.10
+** EVENTFIL olm_evt.inp
+   ERRORFIL  ../Outputs/OLM_ERRORS.OUT
+   RUNORNOT RUN
+CO FINISHED
+
+SO STARTING
+   LOCATION STACK1 POINT 0.000 0.000 0.000
+   SRCPARAM STACK1 50.0  35.  432.  11.7  2.4
+
+SO SRCGROUP ALL
+SO FINISHED
+
+RE STARTING
+   GRIDPOLR POL1 STA
+            POL1 ORIG  STACK1
+            POL1 DIST   100.   1000. 
+            POL1 GDIR    18     10.    20.
+   GRIDPOLR POL1 END
+RE FINISHED
+
+ME STARTING
+   SURFFILE ../meteorology/anch10.sfc
+   PROFFILE ../meteorology/anch10.pfl
+   SURFDATA 26451 1999 Anchorage,AK
+   UAIRDATA 26409 1999 Anchorage,AK
+   PROFBASE 35.0
+ME FINISHED
+
+OU STARTING
+   RECTABLE ALLAVE FIRST-SIXTH
+   SUMMFILE ../Outputs/OLM.SUM
+   POSTFILE  1  ALL  PLOT   ../postfiles/OLM_01H.PST
+OU FINISHED
