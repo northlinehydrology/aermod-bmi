@@ -51,7 +51,7 @@ The same design as [swatplus-bmi](https://github.com/northlinehydrology/swatplus
   hourly-emissions file's would, and apply to that hour only. The hour's values are summed where AERMOD sums its
   averages, so they are its own 1-hour values to the bit.
 - **The connection (done).** Text commands over AERMOD's standard input and output, arrays as raw 8-byte reals.
-  One AERMOD per process. Branching by `fork` is next.
+  One AERMOD per process; a paused AERMOD can be duplicated with `fork` to branch scenarios (not on Windows).
 - **Python's side (done).** `AermodBmi`, a BMI 2.0 model with hours as its time unit.
 - **Inputs:** each source's emission rate, and each stack's exit temperature and velocity, so plume rise follows
   load. Background ozone and NOx for the NO2 options are planned.
@@ -106,6 +106,24 @@ surface file's first record, and the run has one step per record up to `STARTEND
 model steps through, records before a `STARTEND` start too, with zero values. Runs with `MAXDCONT` or `TTRM2`, and
 event runs, can't be stepped (docs/exchange.md). `get_value_ptr` is declined: the values live in the AERMOD
 process.
+
+### Branching
+
+`branch(run_dir)` duplicates a paused model: the new one goes on in a copy of the run folder at `run_dir` and
+writes its own outputs there. Both keep the hours so far, so a warm-up, or the hours before a decision, is run once
+and every scenario goes on from it:
+
+```python
+m.update_until(4380)                          # half a year, once
+grid = m.branch("runs/grid-power")            # a second AERMOD from here
+m.set_value(q, engines_on)                    # each scenario its own emissions, hour by hour
+grid.set_value(q, engines_off)
+```
+
+The run folder (`run_dir` in the TOML config; by default the input file's folder) is what a branch copies, so it
+must hold every file AERMOD writes; files it only reads can be anywhere. Branching uses `fork`, so it works on Linux
+and macOS, not Windows. Stepped to the end, a branch and the run it came from each write exactly what the run would
+have written unbranched, file for file.
 
 Beyond BMI: `date` (the last hour, YYYYMMDDHH), `calm`, `missing`, `source_names`, `source_types`, `groups`,
 `output_types`, `hourly_values()` (every type, group and receptor at once) and `get_grid_object_names(1)`.
