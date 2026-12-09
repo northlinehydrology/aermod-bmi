@@ -1,6 +1,9 @@
 """Check AERMOD's exchange mode against stock AERMOD on EPA's test cases.
 
-Usage: python3 -I tools/check_exchange.py <stock-aermod> <exchange-aermod> <epa-case-dir> <work-dir>
+Usage: python3 -I tools/check_exchange.py <stock-aermod> <exchange-aermod> <epa-case-dir> <work-dir> [case ...]
+
+With case names, only those cases (a MULTYEAR case needs the earlier years' cases in the list or already run in
+<work-dir>).
 
 For each case (*.inp in <epa-case-dir>/inputs) this runs:
 
@@ -28,6 +31,7 @@ and checks that
 Exits 1 on any failure. Writes <work-dir>/check_exchange.txt.
 """
 
+import os
 import re
 import shutil
 from decimal import ROUND_HALF_EVEN, Decimal
@@ -92,6 +96,9 @@ class Exchange:
 
 
 def copy_case(src, work):
+    """A fresh copy of the case tree at work (<work-dir>/<case>/<mode>). A MULTYEAR case that starts from an
+    earlier year's save file gets the earlier case's outputs, which it continues, from its run in the same mode
+    (or the stock run's)."""
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
@@ -99,6 +106,27 @@ def copy_case(src, work):
     shutil.copytree(src / "meteorology", work / "meteorology")
     for d in ("Outputs", "postfiles", "plotfiles"):
         (work / d).mkdir()
+    name, mode = work.parent.name, work.name
+    for ln in (work / "inputs" / f"{name}.inp").read_text(errors="replace").splitlines():
+        tok = ln.split()
+        if tok[:1] == ["MULTYEAR"] or tok[1:2] == ["MULTYEAR"]:
+            args = tok[tok.index("MULTYEAR") + 1:]
+            if len(args) >= 2:
+                rel = Path(os.path.normpath(Path("inputs") / args[1]))
+                # the protocol run stops at its first pause, so its files are never whole
+                for m in ((mode, "stock") if mode != "protocol" else ("stock",)):
+                    found = [c for c in sorted(work.parent.parent.glob(f"*/{m}/{rel.as_posix()}"))
+                             if c.parent.parent.parent.name != name]
+                    if found:
+                        # the earlier year's outputs, which the run continues (save file, post files)
+                        prior = found[-1]
+                        for _ in rel.parts:
+                            prior = prior.parent
+                        for d in ("Outputs", "postfiles", "plotfiles"):
+                            for f in (prior / d).iterdir():
+                                if f.suffix.lower() != ".screen":
+                                    shutil.copy(f, work / d / f.name)
+                        break
 
 
 def run_plain(exe, src, work, name):
@@ -155,12 +183,13 @@ def fortran_e(v, w=13, d=6):
     return f"{sign}{m}E{'+' if e >= 0 else '-'}{abs(e):02d}".rjust(w)
 
 
-def value_writer(path):
-    """How a post or plot file writes its values: F13.5, or E13.6 when AERMOD chose exponents."""
-    fmt = next((ln for ln in open(path, errors="replace") if "FORMAT:" in ln), "")
-    if "E13.6" in fmt:
-        return lambda v: " " + fortran_e(v)
-    return lambda v: f" {v:13.5f}"
+def written(vals, fields):
+    """vals as a post or plot file line writes them: each field F13.5, or E13.6 where AERMOD wrote exponents
+    (its header's FORMAT doesn't always say)."""
+    out = ""
+    for i, v in enumerate(vals):
+        out += " " + fortran_e(v) if "E" in fields[14 * i:14 * (i + 1)] else f" {v:13.5f}"
+    return out
 
 
 def input_words(inp):
@@ -176,9 +205,15 @@ def linear_in_emissions(inp):
     return not input_words(inp) & {"BACKGRND", "OLM", "PVMRM", "ARM2", "GRSM", "TTRM", "PSDCREDIT", "OLMGROUP"}
 
 
-def met_hours(sfc):
+def met_dates(sfc):
+    """The surface file's hours as YYMMDDHH (year, month, day, Julian day, hour lead each record)."""
+    out = []
     with open(sfc) as fh:
-        return sum(1 for _ in fh) - 1
+        next(fh)
+        for ln in fh:
+            yr, mo, dy, _, hr = (int(v) for v in ln.split()[:5])
+            out.append((yr % 100) * 1000000 + mo * 10000 + dy * 100 + hr)
+    return out
 
 
 def step(exe, src, work, name, before=None, prepare=None):
@@ -225,17 +260,20 @@ def step(exe, src, work, name, before=None, prepare=None):
     return dict(hours=hours, ended=ended, info=info, names=names, n=(nsrc, nrec, ngrp, ntyp))
 
 
-def doubled_every_other(k, x, first):
-    """Hours 2, 4, ...: twice the first hour's emission rate; every hour after the first: the first hour's
-    exit temperature and velocity, set back as they were read."""
-    if first is None:
-        return
-    if k % 2 == 1:
-        r = x.setv("emission_rate", [2.0 * v for v in first["emission_rate"]])
-        assert r == "@ok", r
-    for var in ("exit_temperature", "exit_velocity"):
-        r = x.setv(var, first[var])
-        assert r == "@ok", (var, r)
+def doubled_every_other(base):
+    """before(): hours 2, 4, ...: twice the base run's emission rate for that hour; every hour: the base run's
+    exit temperature and velocity for that hour, set back as they were read."""
+    def before(k, x, first):
+        if k >= len(base):
+            return
+        h = base[k]
+        if k % 2 == 1:
+            r = x.setv("emission_rate", [2.0 * v for v in h["emission_rate"]])
+            assert r == "@ok", r
+        for var in ("exit_temperature", "exit_velocity"):
+            r = x.setv(var, h[var])
+            assert r == "@ok", (var, r)
+    return before
 
 
 def hourly_params(k):
@@ -334,8 +372,11 @@ def main():
         report.append(("ok   " if ok else "FAIL ") + text)
         print(report[-1], flush=True)
 
+    only = set(sys.argv[5:])
     for inp in sorted((src / "inputs").glob("*.inp")):
         name = inp.stem
+        if only and name not in only:
+            continue
         rc = run_plain(stock, src, work / name / "stock", name)
         note(rc == 0, f"{name}: stock run exit {rc}")
         rc = run_plain(exch, src, work / name / "plain", name)
@@ -363,23 +404,38 @@ def main():
         nsrc, nrec, ngrp, ntyp = s["n"]
         sfc = next(p for p in (work / name / "stock" / "meteorology").glob("*.sfc")
                    if p.name in inp.read_text(errors="replace"))
-        nh = met_hours(sfc)
-        note(len(s["hours"]) == nh and s["ended"].split()[1] == str(nh),
-             f"{name}: {len(s['hours'])} hours stepped, {nh} in {sfc.name}, end reply {s['ended']!r}")
+        met = met_dates(sfc)
+        got = [h["date"] % 100000000 for h in s["hours"]]
+        i0 = met.index(got[0]) if got and got[0] in met else -1
+        iedate = int(s["info"].split()[7])
+        to_end = i0 >= 0 and (i0 + len(got) == len(met) or
+                              (iedate != 2147123124 and met[i0 + len(got)] > iedate % 100000000))
+        note(i0 >= 0 and met[i0:i0 + len(got)] == got and to_end and (i0 == 0 or s["info"].split()[6] != "0")
+             and s["ended"].split()[1] == str(len(got)),
+             f"{name}: {len(got)} hours stepped, consecutive records {i0 + 1}..{i0 + len(got)} of {len(met)} in "
+             f"{sfc.name} (STARTEND {' '.join(s['info'].split()[6:8])}), end reply {s['ended']!r}")
         note(len(s["names"]["sources"]) == nsrc and len(s["names"]["groups"]) == ngrp
              and len(s["names"]["types"]) == ntyp,
              f"{name}: names {s['names']}; info {s['info']!r}")
 
         # hourly values against the 1-hour post files, written in their format
         for post in sorted((work / name / "stock" / "postfiles").glob("*01H*.PST")):
-            write = value_writer(post)
-            lines = [ln.rstrip("\n") for ln in open(post, errors="replace") if not ln.startswith("*")]
-            # X, Y, one value per output type, ZELEV, ZHILL, ZFLAG, AVE (1-HR), GRP, DATE, NET ID
+            # X, Y, one value per output type, ZELEV, ZHILL, ZFLAG, AVE (1-HR), GRP, DATE, NET ID; only the hours
+            # this run computes (a MULTYEAR run's post file also holds the earlier years')
+            isdate, iedate = (int(v) % 100000000 for v in s["info"].split()[6:8])
+            lines = []
             by_date = {}
-            for ln in lines:
+            for ln in open(post, errors="replace"):
+                if ln.startswith("*"):
+                    continue
+                ln = ln.rstrip("\n")
                 tok = ln.split()
                 i = tok.index("1-HR")
-                by_date.setdefault((tok[i + 1], int(tok[i + 2])), []).append(ln)
+                d = int(tok[i + 2])
+                if s["info"].split()[6] != "0" and not isdate <= d <= iedate:
+                    continue
+                lines.append(ln)
+                by_date.setdefault((tok[i + 1], d), []).append(ln)
             mismatch = checked = 0
             for h in s["hours"]:
                 kurdat = h["date"] % 100000000
@@ -390,7 +446,7 @@ def main():
                     for r, ln in enumerate(rows):
                         vals = [h["values"][r + nrec * (gi + ngrp * t)] for t in range(ntyp)]
                         want = ln[28:28 + 14 * ntyp]
-                        got = "".join(write(v) for v in vals)
+                        got = written(vals, want)
                         checked += 1
                         if want != got:
                             mismatch += 1
@@ -405,15 +461,14 @@ def main():
         for plt in sorted((work / name / "stock" / "plotfiles").glob("*01H*.PLT")):
             if "1ST HIGH" not in open(plt, errors="replace").read(2000):
                 continue
-            write = value_writer(plt)
             rows = [ln.rstrip("\n") for ln in open(plt, errors="replace") if not ln.startswith("*")]
             mismatch = 0
             for r, ln in enumerate(rows):
                 tok = ln.split()
                 gi = s["names"]["groups"].index(tok[tok.index("1-HR") + 1])
                 want = ln[28:28 + 14 * ntyp]
-                got = "".join(write(max(h["values"][r % nrec + nrec * (gi + ngrp * t)] for h in s["hours"]))
-                              for t in range(ntyp))
+                got = written([max(h["values"][r % nrec + nrec * (gi + ngrp * t)] for h in s["hours"])
+                               for t in range(ntyp)], want)
                 if want != got:
                     mismatch += 1
                     if mismatch <= 3:
@@ -424,7 +479,7 @@ def main():
 
         if nsrc == 1 and s["names"]["source_types"] == ["POINT"]:
             try:
-                d = step(exch, src, work / name / "doubled", name, before=doubled_every_other)
+                d = step(exch, src, work / name / "doubled", name, before=doubled_every_other(s["hours"]))
             except Exception as e:  # noqa: BLE001
                 note(False, f"{name}: doubled run failed: {e}")
                 continue
@@ -470,7 +525,10 @@ def main():
                  f"differ ({varied} emission rates, {changed} hours changed from the base run); "
                  f"post and plot file data lines differ in {differ or 'none'}")
 
-        problems = protocol_checks(exch, src, work / name / "protocol", name)
+        try:
+            problems = protocol_checks(exch, src, work / name / "protocol", name)
+        except Exception as e:  # noqa: BLE001
+            problems = [f"failed: {e}"]
         note(not problems, f"{name}: protocol answers" + ("" if not problems else ": " + "; ".join(problems)))
 
     (work / "check_exchange.txt").write_text("\n".join(report) + "\n")
