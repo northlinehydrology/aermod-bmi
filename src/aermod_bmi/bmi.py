@@ -19,10 +19,13 @@ A value set between updates applies to the next hour only; after it AERMOD goes 
 parameters or its hourly emissions file). NaN in a value set leaves that source as it is. Read back, these give the
 values AERMOD used in the last hour (NaN for exit temperature and velocity of sources that aren't stacks).
 ``get_value_ptr`` is declined: the values live in the AERMOD process.
+
+``branch`` (not part of BMI 2.0) duplicates a paused model, so scenarios can go on from one run's hours.
 """
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import os
 import tomllib
@@ -102,9 +105,12 @@ class AermodBmi(Bmi):
 
             input = "path/to/case.inp"
             output = "case.out"                   # optional, relative to the input's folder
+            run_dir = "path/to"                   # optional: the folder a branch copies (default: the input's)
             executable = "path/to/aermod"         # optional
 
-        Event runs (an ``EV`` pathway), ``MAXDCONT`` and ``TTRM2`` can't be stepped and are refused.
+        ``run_dir`` must hold the input file and every file AERMOD writes; files it only reads (meteorology, hourly
+        emissions) may be anywhere. Event runs (an ``EV`` pathway), ``MAXDCONT`` and ``TTRM2`` can't be stepped and
+        are refused.
         """
         if config_file is None:
             raise ValueError("initialize needs an AERMOD input file or a TOML config file")
@@ -119,7 +125,8 @@ class AermodBmi(Bmi):
             raise FileNotFoundError(f"no AERMOD input file {inp}")
         exe = find_executable(cfg.get("executable") and (base / cfg["executable"]))
         sfc = surface_file(inp)
-        self._x = Exchange(exe, inp, cfg.get("output"))
+        root = (base / cfg["run_dir"]).resolve() if cfg.get("run_dir") else None
+        self._x = Exchange(exe, inp, cfg.get("output"), root)
         info = self._x.info
         self._end = met_hours(sfc, info.end_date)
         units = output_units(inp, info.types)
@@ -185,8 +192,27 @@ class AermodBmi(Bmi):
 
     @property
     def run_dir(self) -> Path:
-        """The folder AERMOD runs in (its input file's)."""
-        return self._x.run_dir
+        """The run folder: the one a branch copies (``run_dir`` in the config; by default the input file's)."""
+        return self._x.root
+
+    @property
+    def input_file(self) -> Path:
+        """AERMOD's input file; AERMOD runs in its folder."""
+        return self._x.input_file
+
+    def branch(self, run_dir: str | os.PathLike) -> "AermodBmi":
+        """A second model that goes on from this one's current hour.
+
+        The paused AERMOD is duplicated (fork): the new model runs in a copy of the run folder made now at
+        ``run_dir`` and writes its outputs there, and both go on by themselves from the same state, averages and
+        tables so far, and values already set for the next hour, included. So the hours before a choice are run
+        once and every scenario goes on from them, each finishing with its own complete output. Refused if AERMOD
+        writes a file outside the run folder, and on Windows, which has no fork. Not part of BMI 2.0.
+        """
+        other = copy.copy(self)
+        other._x = self._x.branch(run_dir)
+        other._cache, other._cache_hour = {}, -1
+        return other
 
     @property
     def output_file(self) -> Path:

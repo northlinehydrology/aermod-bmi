@@ -8,20 +8,56 @@ Arrays cross as raw 8-byte little-endian reals right after the line that gives t
 ``@bin n`` and the values; for an array going to AERMOD, the command gives the count, AERMOD answers ``@send`` (or
 refuses with ``@error``, and then nothing is sent) and the bytes follow. A value crosses exactly as AERMOD holds it.
 
+A paused AERMOD can be branched (``Exchange.branch``): the process is duplicated with fork, and the copy goes on in
+a copy of the run folder, writing its own outputs. Not on Windows, which has no fork.
+
 This module knows nothing about BMI; ``aermod_bmi.bmi`` builds on it.
 """
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import os
+import shutil
 import subprocess
+import sys
+import tempfile
+import time
 from pathlib import Path
 
 import numpy as np
 
 PROTOCOL = 1
 NO_END = 2147123124            # AERMOD's IEDATE when STARTEND isn't given
+
+
+def _wait_gone(pid: int, timeout: float | None) -> None:
+    """Wait until process pid has exited. A branch isn't this process's child (its parent AERMOD ignores SIGCHLD,
+    so it is never left a zombie, but one shown as a zombie on Linux counts as gone)."""
+    end = None if timeout is None else time.monotonic() + timeout
+    stat = Path(f"/proc/{pid}/stat")
+    while True:
+        try:
+            os.kill(pid, 0)
+        except (ProcessLookupError, PermissionError):
+            return
+        try:
+            if stat.read_text().rsplit(") ", 1)[1].startswith("Z"):
+                return
+        except (OSError, IndexError):
+            pass
+        if end is not None and time.monotonic() > end:
+            raise TimeoutError(f"AERMOD branch {pid} still running after {timeout} s")
+        time.sleep(0.005)
+
+
+def _q(p) -> str:
+    """A path as a quoted field of a command line (AERMOD reads them list-directed)."""
+    s = str(p)
+    if '"' in s:
+        raise ValueError(f"a path with a double quote can't be sent to AERMOD: {s}")
+    return f'"{s}"'
 
 
 class ExchangeError(RuntimeError):
@@ -46,13 +82,21 @@ class Exchange:
     ``hours_done`` counts completed hours (meteorology records). Between commands AERMOD is paused before hour
     ``hours_done + 1``, or has ended once ``ended`` is true. ``date`` is the last hour's YYYYMMDDHH (0 before the
     first).
+
+    ``root`` is the run folder: the folder a branch copies, which must hold every file AERMOD writes (by default the
+    input file's folder). AERMOD runs in the input file's folder, ``run_dir``.
     """
 
     def __init__(self, executable: str | os.PathLike, input_file: str | os.PathLike,
-                 output_file: str | os.PathLike | None = None):
+                 output_file: str | os.PathLike | None = None, root: str | os.PathLike | None = None):
         inp = Path(input_file).resolve()
         self.run_dir = inp.parent
+        self.root = Path(root).resolve() if root else self.run_dir
+        if not inp.is_relative_to(self.root):
+            raise ValueError(f"the input file {inp} isn't inside the run folder {self.root}")
         self.input_file = inp
+        self.pid = None
+        self._fifos = None
         # passed to AERMOD as given: AERMOD writes the name into its output file
         self._out_arg = str(output_file) if output_file else inp.with_suffix(".out").name
         self.output_file = (self.run_dir / self._out_arg).resolve()
@@ -66,6 +110,7 @@ class Exchange:
         self.proc = subprocess.Popen(
             [str(self.executable), inp.name, self._out_arg, "--exchange"], cwd=self.run_dir,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._err)
+        self.pid = self.proc.pid
         self._in, self._out = self.proc.stdin, self.proc.stdout
         word, *rest = self._line().split()
         if word != "@start":
@@ -120,7 +165,7 @@ class Exchange:
 
     def _died(self, what: str) -> str:
         try:
-            code = self.proc.wait(timeout=30)
+            code = self.proc.wait(timeout=30) if self.proc else f"unknown: branch {self.pid}"
         except subprocess.TimeoutExpired:
             code = "still running"
         msg = f"{what} (exit code {code})"
@@ -202,16 +247,61 @@ class Exchange:
         self._send("ping")
         self._expect("@ok")
 
+    def flush(self) -> None:
+        """Have AERMOD write out everything it has buffered, so its files on disk are whole up to this pause."""
+        self._send("flush")
+        self._expect("@ok")
+
+    def branch(self, root: str | os.PathLike) -> "Exchange":
+        """A copy of this paused AERMOD that goes on with the run folder copied to ``root``.
+
+        AERMOD writes out its buffers, the run folder is copied to ``root``, and the process is duplicated with
+        fork. Both are paused at the same hour with the same state, values set for the next hour included; each
+        goes on by itself and writes its own outputs, the copy in ``root``. Refused when AERMOD writes a file
+        outside the run folder, and on Windows, which has no fork.
+        """
+        if sys.platform == "win32":
+            raise ExchangeError("branching needs fork, which Windows doesn't have")
+        if self.ended:
+            raise ExchangeError("the hour loop has ended; nothing left to branch")
+        new = Path(root).resolve()
+        if new.exists():
+            raise FileExistsError(f"{new} already exists")
+        self.flush()
+        shutil.copytree(self.root, new, ignore=shutil.ignore_patterns("exchange.err"))
+        new = new.resolve()
+        fifo_dir = Path(tempfile.mkdtemp(prefix="aermod-branch-"))
+        f_in, f_out = fifo_dir / "commands", fifo_dir / "replies"
+        os.mkfifo(f_in)
+        os.mkfifo(f_out)
+        self._send(f"branch {_q(self.root)} {_q(new)} {_q(f_in)} {_q(f_out)}")
+        try:
+            pid = int(self._expect("@branched")[0])
+        except ExchangeError:
+            shutil.rmtree(new, ignore_errors=True)
+            shutil.rmtree(fifo_dir, ignore_errors=True)
+            raise
+        b = copy.copy(self)
+        moved = lambda p: new / Path(p).relative_to(self.root)      # noqa: E731
+        b.root, b.run_dir, b.input_file = new, moved(self.run_dir), moved(self.input_file)
+        b.output_file = moved(self.output_file)
+        b.proc, b.pid, b._err, b._fifos = None, pid, None, fifo_dir
+        b._log = b.run_dir / "exchange.log"
+        b._in = open(f_in, "wb")             # in the order the branch opens them
+        b._out = open(f_out, "rb")
+        b._paused()
+        return b
+
     def finish(self, timeout: float | None = None) -> int:
         """Run to the end without pausing; AERMOD writes its tables and files and exits."""
-        if self.proc.poll() is not None:
+        if self.proc is not None and self.proc.poll() is not None:
             return self._close(self.proc.returncode)
         self._send("finish")
         return self._wait(timeout)
 
     def stop(self, timeout: float | None = 60) -> int:
         """Stop AERMOD where it is, without its tables."""
-        if self.proc.poll() is not None:
+        if self.proc is not None and self.proc.poll() is not None:
             return self._close(self.proc.returncode)
         self._send("stop")
         self._expect("@bye")
@@ -220,20 +310,29 @@ class Exchange:
     def _wait(self, timeout):
         while self._out.readline():      # anything left, so AERMOD never blocks on a full pipe
             pass
-        return self._close(self.proc.wait(timeout=timeout))
+        if self.proc is not None:
+            return self._close(self.proc.wait(timeout=timeout))
+        _wait_gone(self.pid, timeout)    # a branch: not our child, so its exit code isn't ours to read
+        return self._close(0)
 
     def _close(self, code: int) -> int:
         for f in (self._in, self._out, self._err):
             try:
-                f.close()
+                if f:
+                    f.close()
             except OSError:
                 pass
+        if self._fifos is not None:
+            shutil.rmtree(self._fifos, ignore_errors=True)
+            self._fifos = None
         return code
 
     def __del__(self):
         try:
-            if self.proc.poll() is None:
+            if self.proc is not None and self.proc.poll() is None:
                 self.proc.kill()
                 self.proc.wait(timeout=10)
+            if self._fifos is not None:      # a branch dropped unfinished: its commands close, and it stops
+                self._close(-1)
         except Exception:
             pass
