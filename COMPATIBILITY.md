@@ -6,7 +6,7 @@ and the tests pass on it. The build script pins EPA's source zip by checksum.
 
 | AERMOD | AERMET | Status | Tested on |
 |---|---|---|---|
-| 26135 | 26135 | **Exchange mode** (docs/exchange.md); Python BMI class not yet written | macOS 14 arm64, gfortran 16.1: all 61 EPA test cases run, 164 of 205 reference files identical, the rest within 0.2% of each file's peak. CI: Ubuntu, macOS 15 and Windows, gfortran 13, two small EPA cases |
+| 26135 | 26135 | **Exchange mode** (docs/exchange.md); Python BMI class not yet written | macOS 14 arm64, gfortran 16.1: all 61 EPA test cases run, 164 of 205 reference files identical, the rest within 0.2% of each file's peak. Exchange mode, same machine, `tools/check_exchange.py` on EPA's 53 input files: output identical to the stock build's with and without `--exchange` (46 stepped hour by hour; the 7 `MAXDCONT` cases refused as documented); 81 post files' 14.5 million hourly lines reproduced exactly from the exchange's values. CI: Ubuntu, macOS 15 and Windows, gfortran 13, two small EPA cases, stock and exchange |
 | 24142 and earlier | | Not supported: not read | — |
 
 ## Policy
