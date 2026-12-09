@@ -123,8 +123,11 @@ class Exchange:
         if word != "@start":
             raise ExchangeError(f"expected @start, got: {word} {' '.join(rest)}")
         if int(rest[0]) != PROTOCOL:
-            self.stop()
-            raise ExchangeError(f"AERMOD speaks exchange protocol {rest[0]}, this wrapper {PROTOCOL}")
+            # another protocol: send it nothing, just end it
+            self.proc.kill()
+            self._close(self.proc.wait(timeout=60))
+            raise ExchangeError(f"{self.executable} speaks exchange protocol {rest[0]}, this aermod-bmi {PROTOCOL}: "
+                                "it was built by another version; build it again with `aermod-bmi build`")
         self._paused()
         self.info = self._read_info()
 
