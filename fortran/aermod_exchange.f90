@@ -32,12 +32,12 @@
       implicit none
 
       private
-      public :: xch_sum, xch_hr, exch_argc, exch_pause, exch_apply, exch_end
+      public :: xch_sum, xch_hr, exch_argc, exch_pause, exch_apply, exch_end, exch_o3, exch_nox
 
       logical :: xch_sum = .false.        !! sum the hour's values (set once the run has started)
       real(8), dimension(:,:,:), allocatable :: xch_hr   !! the hour's values (receptor, group, type)
 
-      integer, parameter :: protocol = 1  !! protocol version
+      integer, parameter :: protocol = 2  !! protocol version
       logical :: xch_on = .false.         !! exchange mode is on
       integer(c_int) :: bin_in = -1       !! the command channel's descriptor, for arrays in
       integer(c_int) :: bin_out = -1      !! the reply channel's, for replies and arrays out
@@ -57,8 +57,15 @@
       !! AERMOD's own values while set ones stand in, put back at the next pause
       real(8), dimension(:), allocatable :: q_own, ts_own, vs_own
       logical :: put_back = .false.
+      character(len=*), parameter :: settable_list = "emission_rate, exit_temperature, exit_velocity, ozone, nox"
       !! the values used in the hour just done
       real(8), dimension(:), allocatable :: q_used, ts_used, vs_used
+
+      !! background ozone and NOx by sector (AERMOD has up to 6), in the hourly
+      !! file's own units: a value set stands in for the file's value for the
+      !! next hour, before AERMOD's own checks (O3EXT, NOXEXT)
+      real(8), dimension(6) :: o3_set = 0.d0, o3_used = 0.d0, nox_set = 0.d0, nox_used = 0.d0
+      logical, dimension(6) :: o3_on = .false., nox_on = .false.
 
       interface
         function axc_dup (fd) bind(c, name="axc_dup")
@@ -194,6 +201,8 @@
       q_on = .false.; ts_on = .false.; vs_on = .false.
       q_own = 0.d0; ts_own = 0.d0; vs_own = 0.d0
       q_used = 0.d0; ts_used = 0.d0; vs_used = 0.d0
+      o3_used = ieee_value(1.d0, ieee_quiet_nan)
+      nox_used = ieee_value(1.d0, ieee_quiet_nan)
 
       xch_sum = .true.
       started = .true.
@@ -272,8 +281,108 @@
       q_on = .false.
       ts_on = .false.
       vs_on = .false.
+      !! O3EXT and NOXEXT ran before this, in the same hour
+      o3_on = .false.
+      nox_on = .false.
 
       end subroutine exch_apply
+
+!!    --------------------------------------------------------------------
+      subroutine exch_o3 (i, conc)
+
+!!    called in O3EXT right after the hourly ozone file's record for sector i
+!!    is read, before AERMOD checks it, converts it and applies its minimum
+!!    on stable hours: a value set while paused stands in for the file's
+
+      integer, intent(in) :: i
+      real(8), intent(inout) :: conc
+
+      if (.not. xch_on) return
+      if (o3_on(i)) conc = o3_set(i)
+      o3_used(i) = conc
+
+      end subroutine exch_o3
+
+!!    --------------------------------------------------------------------
+      subroutine exch_nox (i, conc)
+
+!!    as exch_o3, for the hourly NOx file (NOXEXT, GRSM)
+
+      integer, intent(in) :: i
+      real(8), intent(inout) :: conc
+
+      if (.not. xch_on) return
+      if (nox_on(i)) conc = nox_set(i)
+      nox_used(i) = conc
+
+      end subroutine exch_nox
+
+!!    --------------------------------------------------------------------
+      integer function sectors (name)
+
+!!    ozone or NOx sectors whose hourly values AERMOD reads this run; 0 when
+!!    it reads none (no NO2 option that uses them, or no hourly file)
+
+      use main1, only : pvmrm, olm, runttrm, grsm, l_o3hourly, l_noxhourly, numo3sects, numnoxsects
+
+      character(len=*), intent(in) :: name
+
+      sectors = 0
+      if (name == "ozone") then
+        if ((pvmrm .or. olm .or. runttrm .or. grsm) .and. l_o3hourly) sectors = numo3sects
+      else if (name == "nox") then
+        if (grsm .and. l_noxhourly) sectors = numnoxsects
+      end if
+
+      end function sectors
+
+!!    --------------------------------------------------------------------
+      logical function has_file (name, i)
+
+      use main1, only : l_o3file, l_noxfile
+
+      character(len=*), intent(in) :: name
+      integer, intent(in) :: i
+
+      if (name == "ozone") then
+        has_file = l_o3file(i)
+      else
+        has_file = l_noxfile(i)
+      end if
+
+      end function has_file
+
+!!    --------------------------------------------------------------------
+      subroutine check_sector (name, i, v, msg)
+
+!!    leaves msg empty if sector i of ozone or nox takes v
+
+      character(len=*), intent(in) :: name
+      integer, intent(in) :: i
+      real(8), intent(in) :: v
+      character(len=*), intent(inout) :: msg
+      integer :: n
+
+      n = sectors(name)
+      if (n == 0) then
+        if (name == "ozone") then
+          msg = "ozone can be set only in a run that reads an hourly ozone file (OZONEFIL) for OLM, PVMRM, TTRM or GRSM"
+        else
+          msg = "nox can be set only in a GRSM run that reads an hourly NOx file (NOX_FILE)"
+        end if
+      else if (i < 1 .or. i > n) then
+        msg = name // " sector " // itoa(i) // " is outside 1.." // itoa(n)
+      else if (.not. has_file(name, i)) then
+        msg = name // " sector " // itoa(i) // " has no hourly file; only sectors read from one can be set"
+      else if (.not. ieee_is_finite(v)) then
+        msg = name // " for sector " // itoa(i) // " is not finite"
+      else if (v < 0.d0) then
+        msg = name // " must be 0 or more (AERMOD reads a negative value as missing)"
+      else if (name == "ozone" .and. v >= 900.d0) then
+        msg = "ozone must be under 900 in the file's units (AERMOD reads 900 and over as missing)"
+      end if
+
+      end subroutine check_sector
 
 !!    --------------------------------------------------------------------
       subroutine restore_own
@@ -371,7 +480,7 @@
         case ("set")
           read (line, *, iostat=ios) word, name, i, v
           if (ios /= 0) then
-            call reply ("@error set needs a variable name, a 1-based source index and a value")
+            call reply ("@error set needs a variable name, a 1-based source or sector index and a value")
           else if (at_end) then
             call reply ("@error the run has ended; nothing left to set")
           else
@@ -442,11 +551,11 @@
 
 !!    AERMOD's identifiers, which never hold spaces, on one line
 
-      use main1, only : numsrc, numgrp, numtyp, srcid, srctyp, grpid, outtyp
+      use main1, only : numsrc, numgrp, numtyp, srcid, srctyp, grpid, outtyp, o3filunits, noxfilunits
 
       character(len=*), intent(in) :: kind
       character(len=:), allocatable :: out
-      integer :: i
+      integer :: i, n
 
       select case (kind)
       case ("sources")
@@ -469,8 +578,22 @@
         do i = 1, numtyp
           out = out // " " // trim(outtyp(i))
         end do
+      case ("ozone_sectors", "nox_sectors")
+        !! one entry per sector: the hourly file's units, or - for none
+        n = sectors(kind(1:index(kind, "_") - 1))
+        out = "@names " // itoa(n)
+        do i = 1, n
+          if (.not. has_file(kind(1:index(kind, "_") - 1), i)) then
+            out = out // " -"
+          else if (kind == "ozone_sectors") then
+            out = out // " " // trim(o3filunits)
+          else
+            out = out // " " // trim(noxfilunits)
+          end if
+        end do
       case default
-        call reply ("@error unknown names: " // kind // " (sources, source_types, groups or types)")
+        call reply ("@error unknown names: " // kind // &
+                    " (sources, source_types, groups, types, ozone_sectors or nox_sectors)")
         return
       end select
       call reply (out)
@@ -508,6 +631,10 @@
         val = ays(1:numsrc)
       case ("emission_rate")
         val = q_used
+      case ("ozone")
+        val = o3_used(1:sectors("ozone"))
+      case ("nox")
+        val = nox_used(1:sectors("nox"))
       case ("exit_temperature", "exit_velocity")
         if (name == "exit_temperature") then
           val = ts_used
@@ -535,6 +662,17 @@
       real(8), intent(in) :: v
       character(len=256) :: msg
 
+      if (name == "ozone" .or. name == "nox") then
+        msg = ""
+        call check_sector (name, i, v, msg)
+        if (msg /= "") then
+          call reply ("@error " // trim(msg))
+        else
+          call put (name, i, v)
+          call reply ("@ok")
+        end if
+        return
+      end if
       if (i < 1 .or. i > numsrc) then
         call reply ("@error source index " // itoa(i) // " is outside 1.." // itoa(numsrc))
         return
@@ -569,7 +707,11 @@
       integer :: i
 
       if (.not. settable(name)) then
-        call reply ("@error " // name // " can't be set (emission_rate, exit_temperature, exit_velocity)")
+        call reply ("@error " // name // " can't be set (" // settable_list // ")")
+        return
+      end if
+      if (name == "ozone" .or. name == "nox") then
+        call set_sectors (name, n)
         return
       end if
       if (n /= numsrc) then
@@ -606,7 +748,8 @@
 
       character(len=*), intent(in) :: name
 
-      settable = name == "emission_rate" .or. name == "exit_temperature" .or. name == "exit_velocity"
+      settable = name == "emission_rate" .or. name == "exit_temperature" .or. name == "exit_velocity" .or. &
+                 name == "ozone" .or. name == "nox"
 
       end function settable
 
@@ -622,7 +765,7 @@
       character(len=*), intent(inout) :: msg
 
       if (.not. settable(name)) then
-        msg = name // " can't be set (emission_rate, exit_temperature, exit_velocity)"
+        msg = name // " can't be set (" // settable_list // ")"
       else if (name /= "emission_rate" .and. trim(srctyp(i)) /= "POINT") then
         !! capped and horizontal stacks have their parameters adjusted at setup
         msg = name // " can be set only for POINT sources; " // trim(srcid(i)) // " is " // trim(srctyp(i))
@@ -647,9 +790,58 @@
       case ("exit_velocity")
         vs_set(i) = v
         vs_on(i) = .true.
+      case ("ozone")
+        o3_set(i) = v
+        o3_on(i) = .true.
+      case ("nox")
+        nox_set(i) = v
+        nox_on(i) = .true.
       end select
 
       end subroutine put
+
+!!    --------------------------------------------------------------------
+      subroutine set_sectors (name, n)
+
+!!    one value per ozone or NOx sector; NaN leaves a sector to its file.
+!!    All or nothing, as set_all
+
+      character(len=*), intent(in) :: name
+      integer, intent(in) :: n
+      real(8), dimension(:), allocatable :: val
+      character(len=256) :: msg
+      integer :: i
+
+      msg = ""
+      if (sectors(name) == 0) then
+        call check_sector (name, 1, 0.d0, msg)
+      else if (n /= sectors(name)) then
+        msg = "setv " // name // " needs one value per sector, " // itoa(sectors(name))
+      end if
+      if (msg /= "") then
+        call reply ("@error " // trim(msg))
+        return
+      end if
+      allocate (val(n))
+      call reply ("@send")
+      call get_bytes (val, 8_c_size_t * size(val, kind=c_size_t))
+
+      msg = ""
+      do i = 1, n
+        if (ieee_is_nan(val(i))) cycle
+        call check_sector (name, i, val(i), msg)
+        if (msg /= "") exit
+      end do
+      if (msg /= "") then
+        call reply ("@error " // trim(msg))
+        return
+      end if
+      do i = 1, n
+        if (.not. ieee_is_nan(val(i))) call put (name, i, val(i))
+      end do
+      call reply ("@ok")
+
+      end subroutine set_sectors
 
 !!    --------------------------------------------------------------------
       subroutine flush_units

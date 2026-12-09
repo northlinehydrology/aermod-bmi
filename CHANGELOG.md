@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Background ozone and NOx as inputs for the NO2 options: `atmosphere_ozone__background_concentration` (OLM, PVMRM,
+  TTRM, GRSM with an hourly `OZONEFIL`) and `atmosphere_nitrogen~oxides__background_concentration` (GRSM with an
+  hourly `NOX_FILE`), one value per sector on grids 2 and 3, in the file's units. A value set stands in for the
+  file's for the next hour, before AERMOD's checks, minimum on stable hours and 24-hour maximum. EPA's OLM, PVMRM
+  and GRSM cases, stepped over wrong files with the right values set, give output identical to stock AERMOD's;
+  EPA's ten full-year NO2 cases are unchanged with nothing set. Exchange protocol 2 (rebuild with
+  `aermod-bmi build`).
+- Test cases: EPA's OLM, PVMRM and GRSM cases cut to ten days (`tests/epa`).
+- An AERMOD built by another aermod-bmi version is refused with its path and how to rebuild it; before, the
+  error was hidden behind a stray `@paused`.
+
 ## 0.1.0 (2026-12-09)
 
 First release, for AERMOD 26135.

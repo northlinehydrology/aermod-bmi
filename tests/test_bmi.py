@@ -273,3 +273,12 @@ def test_mixed_source_types_and_no_op_updates(exchange_exe, tmp_path):
         assert m.get_current_time() == 3 and value(m, Q).tolist() == [500.0, 0.001]
     finally:
         m.finalize()
+
+
+def test_a_build_from_another_version_is_named(exchange_exe, tmp_path, monkeypatch):
+    """An AERMOD built by an older aermod-bmi speaks an older protocol: the error says to build it again."""
+    import aermod_bmi.exchange
+    monkeypatch.setattr(aermod_bmi.exchange, "PROTOCOL", aermod_bmi.exchange.PROTOCOL + 1)
+    work = make_case(tmp_path / "case")
+    with pytest.raises(ExchangeError, match="build it again with `aermod-bmi build`"):
+        start(exchange_exe, work, "aertest")
