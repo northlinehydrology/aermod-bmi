@@ -53,7 +53,9 @@ class Exchange:
         inp = Path(input_file).resolve()
         self.run_dir = inp.parent
         self.input_file = inp
-        self.output_file = (self.run_dir / (output_file or inp.with_suffix(".out").name)).resolve()
+        # passed to AERMOD as given: AERMOD writes the name into its output file
+        self._out_arg = str(output_file) if output_file else inp.with_suffix(".out").name
+        self.output_file = (self.run_dir / self._out_arg).resolve()
         self.executable = Path(executable).resolve()
         self.hours_done = 0
         self.date = 0
@@ -61,9 +63,8 @@ class Exchange:
         self.run_error = False
         self._log = self.run_dir / "exchange.log"
         self._err = open(self.run_dir / "exchange.err", "wb")
-        out_arg = os.path.relpath(self.output_file, self.run_dir)
         self.proc = subprocess.Popen(
-            [str(self.executable), inp.name, out_arg, "--exchange"], cwd=self.run_dir,
+            [str(self.executable), inp.name, self._out_arg, "--exchange"], cwd=self.run_dir,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._err)
         self._in, self._out = self.proc.stdin, self.proc.stdout
         word, *rest = self._line().split()
