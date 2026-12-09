@@ -4,10 +4,16 @@ AERMOD runs as its own process in exchange mode (``exchange.py``, docs/exchange.
 that process. Time is in hours: one step is one record of the surface meteorology file, and the run's start (time 0)
 is before its first record.
 
-Two grids, both of type ``points`` with x and y in AERMOD's own coordinates (m):
+Two grids of type ``points`` with x and y in AERMOD's own coordinates (m):
 
 - grid 0, the receptors, in AERMOD's order;
 - grid 1, the sources, in AERMOD's order (``source_names``, ``source_types``).
+
+and, in runs that read hourly background files for the NO2 options, grids of type ``vector`` with one node per
+sector (``O3SECTOR``, ``NOXSECTR``; one sector when the input has none):
+
+- grid 2, the ozone sectors, when AERMOD reads an hourly ozone file (``OZONEFIL``) for OLM, PVMRM, TTRM or GRSM;
+- grid 3, the NOx sectors, when a GRSM run reads an hourly NOx file (``NOX_FILE``).
 
 Outputs on the receptors are the hour's values for each output type and source group, one variable each, named
 ``<quantity>:<group>`` (for example ``air_pollutant__mass_concentration:ALL``). They are AERMOD's own 1-hour
@@ -19,6 +25,12 @@ A value set between updates applies to the next hour only; after it AERMOD goes 
 parameters or its hourly emissions file). NaN in a value set leaves that source as it is. Read back, these give the
 values AERMOD used in the last hour (NaN for exit temperature and velocity of sources that aren't stacks).
 ``get_value_ptr`` is declined: the values live in the AERMOD process.
+
+Background ozone and NOx are inputs on their sector grids, in the hourly file's own units. A value set stands in for
+the file's value for that sector in the next hour only, as if the file had it: AERMOD then converts it and, for
+ozone, applies its minimum on stable hours and keeps it for the past 24 hours' maximum, as it does a file's value.
+Only sectors read from a file can be set. Read back, they give the hour's value as read or set, before AERMOD's
+checks (a missing value shows as the file has it; NaN for a sector with no file).
 
 ``branch`` (not part of BMI 2.0) duplicates a paused model, so scenarios can go on from one run's hours.
 """
@@ -41,6 +53,8 @@ __all__ = ["AermodBmi", "find_executable"]
 
 GRID_RECEPTORS = 0
 GRID_SOURCES = 1
+GRID_OZONE = 2
+GRID_NOX = 3
 
 # AERMOD's output types (OUTTYP) and their quantities
 OUTPUTS = {"CONC": "air_pollutant__mass_concentration",
@@ -53,6 +67,14 @@ EMISSION = "source_pollutant__emission_rate"
 EXIT_TEMPERATURE = "source_flue_gas__exit_temperature"
 EXIT_SPEED = "source_flue_gas__exit_speed"
 SOURCE_INPUTS = {EMISSION: "emission_rate", EXIT_TEMPERATURE: "exit_temperature", EXIT_SPEED: "exit_velocity"}
+
+# background inputs by sector: BMI name, exchange name, grid
+OZONE = "atmosphere_ozone__background_concentration"
+NOX = "atmosphere_nitrogen~oxides__background_concentration"
+SECTOR_INPUTS = {OZONE: ("ozone", GRID_OZONE), NOX: ("nox", GRID_NOX)}
+INPUTS = {**SOURCE_INPUTS, **{k: v[0] for k, v in SECTOR_INPUTS.items()}}
+# AERMOD's labels for a background file's units
+FILE_UNITS = {"PPB": "ppb", "PPM": "ppm", "UG/M3": "ug m-3"}
 
 # receptor outputs that don't change: BMI name, exchange name, units
 RECEPTOR_STATIC = {"land_surface__elevation": ("receptor_elevation", "m"),
@@ -145,6 +167,11 @@ class AermodBmi(Bmi):
         self._vars[EMISSION] = _Var(GRID_SOURCES, q_units, "emission_rate", role="in")
         self._vars[EXIT_TEMPERATURE] = _Var(GRID_SOURCES, "K", "exit_temperature", role="in")
         self._vars[EXIT_SPEED] = _Var(GRID_SOURCES, "m s-1", "exit_velocity", role="in")
+        for name, (get, grid) in SECTOR_INPUTS.items():
+            labels = {u for u in self._sector_labels(grid) if u != "-"}
+            if labels:
+                u = FILE_UNITS.get(labels.pop(), "")
+                self._vars[name] = _Var(grid, u + (" (as NO2)" if get == "nox" else ""), get, role="in")
         self._static = {k: self._x.get(k) for k in ("receptor_x", "receptor_y", "source_x", "source_y")}
         for name, (get, _) in RECEPTOR_STATIC.items():
             self._static[get] = self._x.get(get)
@@ -261,10 +288,15 @@ class AermodBmi(Bmi):
         """Source IDs for the source grid; receptors have no names, so their indices as strings."""
         if grid == GRID_SOURCES:
             return self.source_names
+        if grid in (GRID_OZONE, GRID_NOX):
+            return [f"SECT{i + 1}" for i in range(self.get_grid_size(grid))]
         return [str(i) for i in range(self.get_grid_size(grid))]
 
     def get_source_index(self, source_id: str) -> int:
         return self._x.info.sources.index(source_id)
+
+    def _sector_labels(self, grid: int) -> list[str]:
+        return self._x.info.ozone_sectors if grid == GRID_OZONE else self._x.info.nox_sectors
 
     def hourly_values(self) -> np.ndarray:
         """The last hour's values for every output type, group and receptor, shape (types, groups, receptors)."""
@@ -369,18 +401,18 @@ class AermodBmi(Bmi):
         return dest
 
     def set_value(self, name: str, src: np.ndarray) -> None:
-        """Set every source's value for the next hour; NaN leaves a source as it is."""
+        """Set every source's (or sector's) value for the next hour; NaN leaves one as it is."""
         var = self._var(name)
         if var.role != "in":
             raise KeyError(f"{name!r} isn't an input; inputs are {self.get_input_var_names()}")
         src = np.asarray(src, dtype=np.float64).ravel()
         n = self.get_grid_size(var.grid)
         if src.size != n:
-            raise ValueError(f"{name}: {src.size} values for {n} sources")
-        self._x.set_all(SOURCE_INPUTS[name], src)
+            raise ValueError(f"{name}: {src.size} values for {n} {self._items(var.grid)}")
+        self._x.set_all(INPUTS[name], src)
 
     def set_value_at_indices(self, name: str, inds: np.ndarray, src: np.ndarray) -> None:
-        """Set the sources at ``inds`` (0-based) for the next hour; the others stay as they are."""
+        """Set the sources (or sectors) at ``inds`` (0-based) for the next hour; the others stay as they are."""
         var = self._var(name)
         if var.role != "in":
             raise KeyError(f"{name!r} isn't an input; inputs are {self.get_input_var_names()}")
@@ -393,17 +425,21 @@ class AermodBmi(Bmi):
             raise IndexError(f"{name}: indices must be 0..{n - 1}")
         full = np.full(n, np.nan)
         full[inds] = src
-        self._x.set_all(SOURCE_INPUTS[name], full)
+        self._x.set_all(INPUTS[name], full)
+
+    @staticmethod
+    def _items(grid: int) -> str:
+        return {GRID_RECEPTORS: "receptors", GRID_SOURCES: "sources"}.get(grid, "sectors")
 
     # -- grids ----------------------------------------------------------
 
     def get_grid_type(self, grid: int) -> str:
         self._grid(grid)
-        return "points"
+        return "vector" if grid in (GRID_OZONE, GRID_NOX) else "points"
 
     def get_grid_rank(self, grid: int) -> int:
         self._grid(grid)
-        return 2
+        return 1 if grid in (GRID_OZONE, GRID_NOX) else 2
 
     def get_grid_size(self, grid: int) -> int:
         return self._grid(grid)
@@ -416,18 +452,26 @@ class AermodBmi(Bmi):
             return self._x.info.receptors
         if grid == GRID_SOURCES:
             return len(self._x.info.sources)
-        raise KeyError(f"no grid {grid}: 0 is the receptors, 1 the sources")
+        if grid in (GRID_OZONE, GRID_NOX) and self._sector_labels(grid):
+            return len(self._sector_labels(grid))
+        raise KeyError(f"no grid {grid} in this run: 0 is the receptors, 1 the sources, 2 the ozone sectors and "
+                       "3 the NOx sectors when AERMOD reads hourly background files for them")
 
     def get_grid_x(self, grid: int, x: np.ndarray) -> np.ndarray:
         """x in AERMOD's coordinates, m."""
-        self._grid(grid)
+        self._points(grid)
         x[:] = self._static["receptor_x" if grid == GRID_RECEPTORS else "source_x"]
         return x
 
     def get_grid_y(self, grid: int, y: np.ndarray) -> np.ndarray:
-        self._grid(grid)
+        self._points(grid)
         y[:] = self._static["receptor_y" if grid == GRID_RECEPTORS else "source_y"]
         return y
+
+    def _points(self, grid: int) -> None:
+        self._grid(grid)
+        if grid not in (GRID_RECEPTORS, GRID_SOURCES):
+            raise NotImplementedError("sectors are wind direction ranges, not points")
 
     def get_grid_z(self, grid: int, z: np.ndarray) -> np.ndarray:
         raise NotImplementedError("the grids are 2-D; receptor heights are variables (land_surface__elevation, "
