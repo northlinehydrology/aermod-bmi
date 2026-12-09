@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Exchange mode for AERMOD 26135 (docs/exchange.md): a patch (`patches/26135/0001-exchange-mode.patch`) and a
+  Fortran module (`fortran/aermod_exchange.f90`, C helpers in `fortran/exchange_io.c`). Started with `--exchange`,
+  AERMOD pauses every hour, takes the next hour's emission rate, exit temperature and exit velocity by source, and
+  gives back the hour's values at every receptor by source group and output type. Without `--exchange` its output is
+  unchanged.
+- `tools/build_aermod.sh` (was `tools/build_stock.sh`) builds stock AERMOD or, with `--exchange`, the patched one.
+- `tools/check_exchange.py` checks the exchange mode against stock AERMOD: output files identical with and without
+  `--exchange`, stepped hour by hour; the hour's values equal to AERMOD's 1-hour post and plot files; a set value
+  applies to the next hour only; hourly emissions set through the exchange equal to the same numbers in an hourly
+  emissions file; the protocol's replies. CI runs it on Linux, macOS and Windows.
 - Feasibility note for a faithful BMI wrapper of AERMOD 26135 (docs/feasibility.md): where the hour loop splits,
   settable inputs and outputs, stops and global state, AERMET's onsite path for a gridded weather record, run-time
   rates, and the two limits that come from AERMOD (no NOx-to-nitrate chemistry; gas deposition only under `ALPHA`).
