@@ -1,0 +1,144 @@
+diff --color -ru a/aermod.f b/aermod.f
+--- a/aermod.f
++++ b/aermod.f
+@@ -32,6 +32,7 @@
+ C     Variable Declarations
+       USE MAIN1
+       USE BUOYANT_LINE
++      USE AERMOD_EXCHANGE, ONLY: EXCH_ARGC
+ 
+       IMPLICIT NONE
+       CHARACTER MODNAM*12
+@@ -84,7 +85,9 @@
+ !     Set input and output file names based on optional
+ !     command line arguments and use the base name of
+ !     the input file as a prefix for other scratch files.
+-      iargc = command_argument_count()
++C     exchange mode: --exchange, when given, is the last argument and
++C     is not counted
++      iargc = EXCH_ARGC()
+       if(      iargc .eq. 0 ) then
+          inpfil = 'aermod.inp'
+          modpre=''
+@@ -836,6 +839,7 @@
+ 
+ C     Variable Declarations
+       USE MAIN1
++      USE AERMOD_EXCHANGE, ONLY: EXCH_PAUSE, EXCH_APPLY, EXCH_END
+       IMPLICIT NONE
+       CHARACTER MODNAM*12
+       CHARACTER BGReadErr*5, BGEndErr*5
+@@ -863,6 +867,9 @@
+ 
+ C     Begin Hourly LOOP
+       HOUR_LOOP: DO WHILE (FULLDATE.LE.IEDATE .AND. .NOT.EOF)
++C        exchange mode: pause for commands before the hour is read
++         CALL EXCH_PAUSE
++
+ C        Retrieve One Hour of Meteorology                   ---   CALL METEXT
+ C        Call to METEXT also determines the sector IDs for
+ C        BACKGRND and/or OZONE data and/or NOx data, IBGSECT, IO3SECT and INOXSECT
+@@ -1162,6 +1169,9 @@
+ C        Exit HOUR_LOOP if runtime error found
+          IF (RUNERR) EXIT HOUR_LOOP
+ 
++C        exchange mode: put values set while paused in place
++         CALL EXCH_APPLY
++
+ C*----
+ C        Retrive ILINE From ILSAVE
+          ILINE = ILSAVE
+@@ -1500,6 +1510,9 @@
+ 
+       END DO HOUR_LOOP
+ C     End Hourly LOOP
++
++C     exchange mode: report the end and wait to finish
++      CALL EXCH_END
+ 
+ C     Check for TOXXFILE Option, Fill Buffer and Dump to File - 9/29/92
+       IF (TXFILE) THEN
+diff --color -ru a/calc2.f b/calc2.f
+--- a/calc2.f
++++ b/calc2.f
+@@ -2137,6 +2137,7 @@
+ 
+ C     Variable Declarations
+       USE MAIN1
++      USE AERMOD_EXCHANGE, ONLY: XCH_SUM, XCH_HR
+       IMPLICIT NONE
+       CHARACTER MODNAM*12
+ 
+@@ -2158,6 +2159,9 @@
+                   ANNVAL(IREC,IGRP,ITYP) = HRVAL(ITYP) +
+      &                                     ANNVAL(IREC,IGRP,ITYP)
+                END IF
++C              exchange mode: the hour's value
++               IF (XCH_SUM) XCH_HR(IREC,IGRP,ITYP) = HRVAL(ITYP) +
++     &                                     XCH_HR(IREC,IGRP,ITYP)
+                IF (ISEAHR(IGRP) .EQ. 1) THEN
+                   SHVALS(IREC,IGRP,ISEAS,IHOUR,ITYP) = HRVAL(ITYP) +
+      &            SHVALS(IREC,IGRP,ISEAS,IHOUR,ITYP)
+@@ -2191,6 +2195,7 @@
+ 
+ C     Variable Declarations
+       USE MAIN1
++      USE AERMOD_EXCHANGE, ONLY: XCH_SUM, XCH_HR
+       IMPLICIT NONE
+       DOUBLE PRECISION :: BCKGRD
+       CHARACTER MODNAM*12
+@@ -2239,6 +2244,9 @@
+             ANNVAL(1:NUMREC,IGRP,ITYP) = BCKGRD +
+      &                                   ANNVAL(1:NUMREC,IGRP,ITYP)
+          END IF
++C        exchange mode: the hour's value
++         IF (XCH_SUM) XCH_HR(1:NUMREC,IGRP,ITYP) = BCKGRD +
++     &                                   XCH_HR(1:NUMREC,IGRP,ITYP)
+          IF (ISEAHR(IGRP) .EQ. 1) THEN
+             SHVALS(1:NUMREC,IGRP,ISEAS,IHOUR,ITYP) = BCKGRD +
+      &      SHVALS(1:NUMREC,IGRP,ISEAS,IHOUR,ITYP)
+@@ -2273,6 +2281,7 @@
+ 
+ C     Variable Declarations
+       USE MAIN1
++      USE AERMOD_EXCHANGE, ONLY: XCH_SUM, XCH_HR
+       IMPLICIT NONE
+       CHARACTER MODNAM*12
+ 
+@@ -2318,6 +2327,9 @@
+                ANNVAL(IREC,IGRP,ITYP) = BGCONC*EMIFAC(ITYP)/1.0D6 +
+      &                                  ANNVAL(IREC,IGRP,ITYP)
+             END IF
++C           exchange mode: the hour's value
++            IF (XCH_SUM) XCH_HR(IREC,IGRP,ITYP) =
++     &         BGCONC*EMIFAC(ITYP)/1.0D6 + XCH_HR(IREC,IGRP,ITYP)
+             IF (ISEAHR(IGRP) .EQ. 1) THEN
+                SHVALS(IREC,IGRP,ISEAS,IHOUR,ITYP) = 
+      &         BGCONC*EMIFAC(ITYP)/1.0D6 +
+@@ -2355,6 +2367,7 @@
+ 
+ C     Variable Declarations
+       USE MAIN1
++      USE AERMOD_EXCHANGE, ONLY: XCH_SUM, XCH_HR
+       IMPLICIT NONE
+       CHARACTER MODNAM*12, SRCS2USE*7
+ 
+@@ -2380,6 +2393,18 @@
+             END IF
+ 
+          END DO
++
++C        exchange mode: the hour's value
++         IF (XCH_SUM) THEN
++            IF( TRIM(SRCS2USE) .EQ. 'NAAQSRC' )THEN
++               XCH_HR(IREC,1,ITYP) = ABVAL(IREC,ITYP) +
++     &                               XCH_HR(IREC,1,ITYP)
++            ELSE IF( TRIM(SRCS2USE) .EQ. 'ALLBASE' )THEN
++               XCH_HR(IREC,2,ITYP) = (ABVAL(IREC,ITYP) -
++     &                                BCVAL(IREC,ITYP)) +
++     &                                XCH_HR(IREC,2,ITYP)
++            END IF
++         END IF
+ 
+ C        Check for ANNUAL or PERIOD Averaging
+          IF (PERIOD .OR. ANNUAL) THEN
