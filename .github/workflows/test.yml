@@ -1,9 +1,14 @@
-# Build stock AERMOD from EPA's source and run two of EPA's test cases, on Linux, macOS and Windows.
+# Build AERMOD from EPA's source, stock and with the exchange mode, and check both on two of EPA's test cases, on
+# Linux, macOS and Windows.
 #
-# There is no wrapper yet (docs/feasibility.md). Until there is, this checks that EPA's source, at the pinned
-# checksum, builds with gfortran on all three platforms, and that two small EPA test cases (tests/epa: aertest, point
-# sources; testgas, gas deposition) match EPA's reference files to within 0.2% of each file's peak. On macOS 14 with
-# gfortran 16 they match exactly. The wrapper's suite joins this when the exchange mode exists.
+# Stock: EPA's source, at the pinned checksum, builds with gfortran, and two small EPA test cases (tests/epa:
+# aertest, a point source with building downwash; testgas, gas deposition) match EPA's reference files to within
+# 0.2% of each file's peak. On macOS 14 with gfortran 16 they match exactly.
+#
+# Exchange (docs/exchange.md): the patched build, without --exchange and stepped hour by hour with it, writes output
+# identical to the stock build's; the hour's values read through the exchange are AERMOD's own; a value set applies
+# to the next hour only; hourly emissions set through the exchange give the same results as the same numbers in an
+# hourly emissions file; and the protocol answers as documented (tools/check_exchange.py).
 
 name: test
 
@@ -17,13 +22,13 @@ defaults:
     shell: bash
 
 jobs:
-  stock:
+  aermod:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
-    name: stock AERMOD 26135 on ${{ matrix.os }}
+    name: AERMOD 26135 on ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,7 +39,9 @@ jobs:
           compiler: gcc
           version: 13
       - name: Build stock AERMOD from EPA's source
-        run: tools/build_stock.sh build/stock
+        run: tools/build_aermod.sh build/stock
+      - name: Build AERMOD with the exchange mode
+        run: tools/build_aermod.sh --exchange build/exchange
       - name: Run EPA's small test cases
         run: |
           tools/run_epa_cases.sh build/stock/aermod tests/epa build/epa
@@ -44,3 +51,5 @@ jobs:
       - if: always()
         name: Comparison table
         run: cat build/epa/compare.tsv || true
+      - name: Check the exchange mode against stock AERMOD
+        run: python -I tools/check_exchange.py build/stock/aermod build/exchange/aermod tests/epa build/check_exchange
