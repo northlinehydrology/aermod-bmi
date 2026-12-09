@@ -6,7 +6,8 @@ written so that a facility's air emissions can be stepped hour by hour with the 
 through the wrapper, AERMOD gives the same output as stock AERMOD on the same machine.** The rules below follow from
 that.
 
-The wrapper doesn't exist yet ([docs/feasibility.md](docs/feasibility.md)). Issues and discussion are welcome now.
+AERMOD's side, the exchange mode, exists ([docs/exchange.md](docs/exchange.md)); the Python BMI class is next.
+Issues and discussion are welcome now.
 
 ## Ways to contribute
 
@@ -33,9 +34,11 @@ The wrapper doesn't exist yet ([docs/feasibility.md](docs/feasibility.md)). Issu
 ## Running the checks
 
 ```bash
-tools/build_stock.sh
+tools/build_aermod.sh
+tools/build_aermod.sh --exchange
 tools/run_epa_cases.sh build/stock/aermod tests/epa build/epa
 python3 -I tools/compare_epa_cases.py tests/epa/reference build/epa build/epa/compare.tsv --fail-above 0.002
+python3 -I tools/check_exchange.py build/stock/aermod build/exchange/aermod tests/epa build/check_exchange
 ```
 
 CI runs the same on Linux, macOS and Windows (`.github/workflows/test.yml`).

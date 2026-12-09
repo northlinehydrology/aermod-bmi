@@ -161,6 +161,12 @@ calibration and ensembles.
 
 ## Plan for a faithful wrapper
 
+Steps 1 and the first two tests of step 3 are done (Dec 8, 2026; [exchange.md](exchange.md)). As built, AERMOD
+pauses once an hour, at the top of the loop, and values set while paused go in after the hour's own emissions are
+read; the hour's values are summed where AERMOD sums its averages rather than read from them at a second pause, so
+they are exact whatever averaging periods the run asks for. AERMOD's console writes and stops needed no change:
+the console goes to a file, and a stop closes the channel, which the caller reports.
+
 1. **Patch, don't fork the code.** A patch set against the EPA release (`patches/26135/`), adding
    an exchange module and two calls in `HOUR_LOOP` that return at once unless AERMOD is started with
    `--exchange`. Stock behaviour is unchanged without the flag.
