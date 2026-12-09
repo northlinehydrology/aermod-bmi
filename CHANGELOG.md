@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `tools/check_exchange.py` has a short form (`--short`: 15 of EPA's cases covering every source type and each place
+  the patch touches, a few minutes) beside the long one (the whole suite), and removes each case's folder once its
+  checks pass (`--keep` to keep them). The long form used to leave over 35 GB behind.
+
 ## 0.1.0 (2026-12-09)
 
 First release, for AERMOD 26135.

@@ -42,6 +42,15 @@ python3 -I tools/check_exchange.py build/stock/aermod build/exchange/aermod test
 uv sync && uv run pytest
 ```
 
+On EPA's full test suite (README, Build AERMOD), `check_exchange.py --short` is the check after any change to the
+patch or the exchange module, and the long form (no `--short`) is run before every release, on the release
+commit's builds:
+
+```bash
+python3 -I tools/check_exchange.py build/stock/aermod build/exchange/aermod <suite> build/check_short --short
+python3 -I tools/check_exchange.py build/stock/aermod build/exchange/aermod <suite> build/check_long
+```
+
 CI runs the same on Linux, macOS and Windows (`.github/workflows/test.yml`). A release is a tag `v*` with the
 version in `pyproject.toml`, `src/aermod_bmi/__init__.py`, `CITATION.cff` and a `CHANGELOG.md` heading
 (`.github/workflows/publish.yml`; `uv run python tools/check_wheel.py --stock build/stock/aermod` is its wheel check).
