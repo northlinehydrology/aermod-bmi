@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aermod-bmi"
+version = "0.1.0"
+description = "AERMOD through the Basic Model Interface (BMI 2.0), stepped one hour at a time"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "Northline Hydrology", email = "info@northlinehydrology.com" }]
+dependencies = ["bmipy>=2.0", "numpy>=1.24"]
+keywords = ["air quality", "AERMOD", "dispersion", "deposition", "BMI", "Basic Model Interface", "model coupling"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Fortran",
+    "Topic :: Scientific/Engineering :: Atmospheric Science",
+]
+
+[project.urls]
+Homepage = "https://github.com/northlinehydrology/aermod-bmi"
+Documentation = "https://github.com/northlinehydrology/aermod-bmi#readme"
+Issues = "https://github.com/northlinehydrology/aermod-bmi/issues"
+Changelog = "https://github.com/northlinehydrology/aermod-bmi/blob/main/CHANGELOG.md"
+
+[project.scripts]
+aermod-bmi = "aermod_bmi.build:main"
+
+[dependency-groups]
+dev = ["pytest>=7"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aermod_bmi"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"patches" = "aermod_bmi/_assets/patches"
+"fortran" = "aermod_bmi/_assets/fortran"
+"tools/build_aermod.sh" = "aermod_bmi/_assets/tools/build_aermod.sh"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "patches", "fortran", "tools", "tests", "docs", "README.md", "COMPATIBILITY.md", "CHANGELOG.md",
+           "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "CITATION.cff", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
