@@ -1,9 +1,20 @@
 """Check AERMOD's exchange mode against stock AERMOD on EPA's test cases.
 
-Usage: python3 -I tools/check_exchange.py <stock-aermod> <exchange-aermod> <epa-case-dir> <work-dir> [case ...]
+Usage: python3 -I tools/check_exchange.py <stock-aermod> <exchange-aermod> <epa-case-dir> <work-dir>
+                                           [--short] [--keep] [case ...]
+
+Two forms:
+
+  long (the default)  every case in <epa-case-dir>/inputs: EPA's whole suite, about 400,000 hours;
+  --short             the cases in SHORT below, chosen so that each source type and each place the patch touches
+                      is run at least once; most are 97 hours or fewer, and it takes a few minutes.
 
 With case names, only those cases (a MULTYEAR case needs the earlier years' cases in the list or already run in
 <work-dir>).
+
+Each case's folder (<work-dir>/<case>, seven runs of it) is removed once all its checks pass, so the work folder
+holds about one case at a time rather than the whole suite's outputs (over 35 GB for the long form). Failed cases
+stay for a look, and a MULTYEAR chain stays until its last year has run. --keep keeps everything.
 
 For each case (*.inp in <epa-case-dir>/inputs) this runs:
 
@@ -39,6 +50,25 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
+
+# the short form: one case for each source type and each place the patch touches, mostly short ones
+SHORT = {
+    "aertest": "POINT with building downwash; 1-hour plot file",
+    "testgas": "gas dry and wet deposition (DDEP, WDEP)",
+    "testpart": "particle dry and wet deposition",
+    "allsrcs": "every source type in one run",
+    "capped": "POINTCAP and POINTHOR (exit temperature and velocity refused)",
+    "openpits": "OPENPIT, with depletion off",
+    "multurb": "several urban areas",
+    "in_urban": "an hourly emissions file (HOUREMIS) and urban sources",
+    "Test1_Base_cart_3cond_SNC": "RLINE",
+    "Test3_Base_cart_3cond_SNC_bar": "RLINEXT with barriers",
+    "Test4_Base_cart_3cond_SNC_dep": "RLINEXT with a depressed roadway",
+    "bg_no2_grsm_ppb": "GRSM with background concentrations (SUMBACK_NO2)",
+    "bg_no2_ttrm_ppb": "TTRM with background",
+    "blp_urban": "BUOYLINE, urban, a STARTEND inside the meteorology",
+    "psdcred": "PSDCREDIT groups (SUMVALPSD), PVMRM and an hourly ozone file; a full year",
+}
 
 DATE = re.compile(r"\b\d\d/\d\d/\d\d\b")
 TIME = re.compile(r"\b\d\d:\d\d:\d\d\b")
@@ -357,26 +387,66 @@ def protocol_checks(exe, src, work, name):
     return problems
 
 
+def size(path):
+    return sum(f.stat().st_size for f in Path(path).rglob("*") if f.is_file())
+
+
 def main():
-    stock, exch, src, work = (Path(a).resolve() for a in sys.argv[1:5])
+    args = sys.argv[1:]
+    short, keep = "--short" in args, "--keep" in args
+    args = [a for a in args if a not in ("--short", "--keep")]
+    if len(args) < 4 or any(a.startswith("--") for a in args):
+        sys.exit(__doc__)
+    stock, exch, src, work = (Path(a).resolve() for a in args[:4])
     # gfortran on Windows writes aermod.exe for -o aermod
     stock, exch = (e if e.exists() or not e.with_suffix(".exe").exists() else e.with_suffix(".exe")
                    for e in (stock, exch))
     work.mkdir(parents=True, exist_ok=True)
     report = []
-    failed = False
+    fails = 0
 
     def note(ok, text):
-        nonlocal failed
-        failed |= not ok
+        nonlocal fails
+        fails += not ok
         report.append(("ok   " if ok else "FAIL ") + text)
         print(report[-1], flush=True)
 
-    only = set(sys.argv[5:])
-    for inp in sorted((src / "inputs").glob("*.inp")):
+    only = set(args[4:]) or (set(SHORT) if short else set())
+    cases = [inp for inp in sorted((src / "inputs").glob("*.inp")) if not only or inp.stem in only]
+    missing = only - {inp.stem for inp in cases}
+    if missing:
+        sys.exit(f"no such cases in {src / 'inputs'}: {', '.join(sorted(missing))}")
+    chain = [inp.stem for inp in cases if "MULTYEAR" in input_words(inp)]
+    held = []           # MULTYEAR cases that passed, kept until the chain's last year has run
+    peak = 0
+    for inp in cases:
         name = inp.stem
-        if only and name not in only:
-            continue
+        before = fails
+        try:
+            check_case(stock, exch, src, work, inp, name, note, report)
+        finally:
+            here = size(work / name) if (work / name).exists() else 0
+            peak = max(peak, size(work))
+            if keep or fails > before:
+                pass
+            elif name in chain and name != chain[-1]:
+                held.append(name)
+            else:
+                for gone in held + [name]:
+                    shutil.rmtree(work / gone, ignore_errors=True)
+                print(f"      removed {', '.join(held + [name])} ({here / 1e9:.2f} GB for {name})", flush=True)
+                held = []
+
+    form = "named cases" if args[4:] else ("short" if short else "long")
+    note(True, f"{form} form: {len(cases)} cases; work folder at most {peak / 1e9:.1f} GB"
+         + ("" if keep else ", each case removed once it passed"))
+    (work / "check_exchange.txt").write_text("\n".join(report) + "\n")
+    sys.exit(1 if fails else 0)
+
+
+def check_case(stock, exch, src, work, inp, name, note, report):
+    """Every check for one case, in its folder <work>/<name>."""
+    if True:
         rc = run_plain(stock, src, work / name / "stock", name)
         note(rc == 0, f"{name}: stock run exit {rc}")
         rc = run_plain(exch, src, work / name / "plain", name)
@@ -393,10 +463,10 @@ def main():
                 note(True, f"{name}: refused as documented ({', '.join(sorted(refused))}): {e}")
             else:
                 note(False, f"{name}: stepped run failed: {e}")
-            continue
+            return
         if refused:
             note(False, f"{name}: uses {', '.join(sorted(refused))} but was not refused")
-            continue
+            return
         n, problems = same_outputs(work / name / "stock", work / name / "stepped")
         note(not problems, f"{name}: stepped hour by hour, {n} output files identical to stock" +
              ("" if not problems else ": " + "; ".join(problems)))
@@ -482,7 +552,7 @@ def main():
                 d = step(exch, src, work / name / "doubled", name, before=doubled_every_other(s["hours"]))
             except Exception as e:  # noqa: BLE001
                 note(False, f"{name}: doubled run failed: {e}")
-                continue
+                return
             # hours left to AERMOD equal the base run's; set hours use the set rate, and change the values:
             # exactly twice when the case is linear in its emissions (no background, no NO2 conversion)
             linear = linear_in_emissions(inp)
@@ -509,7 +579,7 @@ def main():
                 v_run = step(exch, src, work / name / "hourly_set", name, before=set_like_file)
             except Exception as e:  # noqa: BLE001
                 note(False, f"{name}: hourly file and set runs failed: {e}")
-                continue
+                return
             bad = sum(1 for a, b in zip(f_run["hours"], v_run["hours"])
                       if a["values"] != b["values"] or a["emission_rate"] != b["emission_rate"]
                       or a["exit_temperature"] != b["exit_temperature"] or a["exit_velocity"] != b["exit_velocity"])
@@ -530,9 +600,6 @@ def main():
         except Exception as e:  # noqa: BLE001
             problems = [f"failed: {e}"]
         note(not problems, f"{name}: protocol answers" + ("" if not problems else ": " + "; ".join(problems)))
-
-    (work / "check_exchange.txt").write_text("\n".join(report) + "\n")
-    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

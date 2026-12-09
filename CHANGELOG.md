@@ -7,11 +7,14 @@
   hourly `NOX_FILE`), one value per sector on grids 2 and 3, in the file's units. A value set stands in for the
   file's for the next hour, before AERMOD's checks, minimum on stable hours and 24-hour maximum. EPA's OLM, PVMRM
   and GRSM cases, stepped over wrong files with the right values set, give output identical to stock AERMOD's;
-  EPA's ten full-year NO2 cases are unchanged with nothing set. Exchange protocol 2 (rebuild with
+  EPA's whole suite (53 input files) is unchanged with nothing set. Exchange protocol 2 (rebuild with
   `aermod-bmi build`).
 - Test cases: EPA's OLM, PVMRM and GRSM cases cut to ten days (`tests/epa`).
 - An AERMOD built by another aermod-bmi version is refused with its path and how to rebuild it; before, the
   error was hidden behind a stray `@paused`.
+- `tools/check_exchange.py` has a short form (`--short`: 15 of EPA's cases covering every source type and each place
+  the patch touches, a few minutes) beside the long one (the whole suite), and removes each case's folder once its
+  checks pass (`--keep` to keep them). The long form used to leave over 35 GB behind.
 
 ## 0.1.0 (2026-12-09)
 

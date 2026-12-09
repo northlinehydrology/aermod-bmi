@@ -155,6 +155,9 @@ uv run pytest                         # the package's tests, against both builds
 EPA's full test suite (489 MB) is at
 `https://gaftp.epa.gov/Air/aqmg/SCRAM/models/preferred/aermod/aermod_test_cases.zip`; unzip it and point
 `run_epa_cases.sh`, `compare_epa_cases.py` and `check_exchange.py` at its `aermet26135_aermod26135` folder.
+`check_exchange.py` has two forms on it: `--short`, 15 cases chosen so each source type and each place the patch
+touches runs at least once (a few minutes), and the default long form, every case (about 400,000 hours). Each case's
+folder is removed once its checks pass, so the work folder holds about one case at a time; `--keep` keeps them all.
 
 ## Prior work
 
