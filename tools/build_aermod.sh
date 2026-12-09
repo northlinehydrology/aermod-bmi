@@ -3,7 +3,8 @@
 # Usage: tools/build_aermod.sh [--exchange] [out-dir]   (default build/stock, or build/exchange with --exchange)
 # Uses EPA's own compile order (gfortran-aermod.bat in the source), without -static. The exchange build applies
 # patches/26135 to a copy of the source and adds fortran/aermod_exchange.f90 and fortran/exchange_io.c; without
-# --exchange on its command line it behaves as stock AERMOD.
+# --exchange on its command line it behaves as stock AERMOD. EPA's zip is downloaded to and unpacked in
+# $AERMOD_BMI_VENDOR (default vendor/ beside tools/).
 set -euo pipefail
 
 VERSION=26135
@@ -22,8 +23,9 @@ if [ $exchange = 1 ]; then
 else
   out=${1:-$root/build/stock}
 fi
-dl=$root/vendor/download
-src=$root/vendor/aermod_$VERSION/aermod_source_v$VERSION
+vendor=${AERMOD_BMI_VENDOR:-$root/vendor}
+dl=$vendor/download
+src=$vendor/aermod_$VERSION/aermod_source_v$VERSION
 
 mkdir -p "$dl" "$out"
 out=$(cd "$out" && pwd)
@@ -39,10 +41,10 @@ if [ "$got" != "$SHA256" ]; then
   echo "aermod_source.zip checksum $got does not match $SHA256 (EPA may have replaced the file)" >&2
   exit 1
 fi
-mkdir -p "$root/vendor/aermod_$VERSION"
-chmod -R u+w "$root/vendor/aermod_$VERSION"   # EPA's zip unpacks read-only
-(cd "$root/vendor/aermod_$VERSION" && unzip -q -o "$dl/aermod_source.zip")
-chmod -R u+w "$root/vendor/aermod_$VERSION"
+mkdir -p "$vendor/aermod_$VERSION"
+chmod -R u+w "$vendor/aermod_$VERSION"   # EPA's zip unpacks read-only
+(cd "$vendor/aermod_$VERSION" && unzip -q -o "$dl/aermod_source.zip")
+chmod -R u+w "$vendor/aermod_$VERSION"
 
 cd "$out"
 rm -f ./*.o ./*.mod

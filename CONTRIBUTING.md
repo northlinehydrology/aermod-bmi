@@ -6,8 +6,8 @@ written so that a facility's air emissions can be stepped hour by hour with the 
 through the wrapper, AERMOD gives the same output as stock AERMOD on the same machine.** The rules below follow from
 that.
 
-AERMOD's side, the exchange mode, exists ([docs/exchange.md](docs/exchange.md)); the Python BMI class is next.
-Issues and discussion are welcome now.
+AERMOD's side, the exchange mode ([docs/exchange.md](docs/exchange.md)), and the Python BMI class exist; branching
+and background ozone and NOx as inputs are next. Issues and discussion are welcome now.
 
 ## Ways to contribute
 
@@ -39,6 +39,7 @@ tools/build_aermod.sh --exchange
 tools/run_epa_cases.sh build/stock/aermod tests/epa build/epa
 python3 -I tools/compare_epa_cases.py tests/epa/reference build/epa build/epa/compare.tsv --fail-above 0.002
 python3 -I tools/check_exchange.py build/stock/aermod build/exchange/aermod tests/epa build/check_exchange
+uv sync && uv run pytest
 ```
 
 CI runs the same on Linux, macOS and Windows (`.github/workflows/test.yml`).

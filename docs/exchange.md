@@ -6,7 +6,8 @@ hour, read what it computed. It is a patch to EPA's source (`patches/26135/`) an
 `tools/build_aermod.sh --exchange`. Without `--exchange` on its command line, the patched AERMOD is stock AERMOD:
 its output files are identical, line for line, to an unpatched build's (`tools/check_exchange.py`).
 
-The protocol follows swatplus-bmi's, so one Python client pattern serves both.
+The protocol follows swatplus-bmi's, so one Python client pattern serves both; the client is
+`src/aermod_bmi/exchange.py`, and `AermodBmi` (`src/aermod_bmi/bmi.py`) is the BMI face of it.
 
 ## Starting
 
@@ -39,7 +40,10 @@ Values read while paused are those of the hour just done. A value set while paus
 after it, AERMOD goes back to its own inputs (the source parameters or the hourly emissions file).
 
 An "hour" is one record of the meteorology file. AERMOD reads every record, including those outside a `STARTEND`
-or `DAYRANGE` and those `SCIM` skips; for those the hour's values are zero.
+or `DAYRANGE` and those `SCIM` skips; for those the hour's values are zero. It learns the loop is over only when it
+tries to read past the last record (or the `STARTEND` end): after the last hour it pauses once more, and the next
+`run` gives `@ended`. `AermodBmi` counts the hours from the surface file before the run, so it knows its end time
+and collects that `@ended` itself.
 
 ## Replies
 

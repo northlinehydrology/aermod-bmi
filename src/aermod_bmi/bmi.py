@@ -1,0 +1,435 @@
+"""BMI 2.0 for AERMOD, stepping AERMOD one hour at a time.
+
+AERMOD runs as its own process in exchange mode (``exchange.py``, docs/exchange.md); this class is the BMI face of
+that process. Time is in hours: one step is one record of the surface meteorology file, and the run's start (time 0)
+is before its first record.
+
+Two grids, both of type ``points`` with x and y in AERMOD's own coordinates (m):
+
+- grid 0, the receptors, in AERMOD's order;
+- grid 1, the sources, in AERMOD's order (``source_names``, ``source_types``).
+
+Outputs on the receptors are the hour's values for each output type and source group, one variable each, named
+``<quantity>:<group>`` (for example ``air_pollutant__mass_concentration:ALL``). They are AERMOD's own 1-hour
+values to the bit, in AERMOD's output units, with background for groups that have it. Values read after an update
+are those of the hour just done.
+
+Inputs on the sources are each source's emission rate, and each ``POINT`` source's exit temperature and velocity.
+A value set between updates applies to the next hour only; after it AERMOD goes back to its own inputs (its source
+parameters or its hourly emissions file). NaN in a value set leaves that source as it is. Read back, these give the
+values AERMOD used in the last hour (NaN for exit temperature and velocity of sources that aren't stacks).
+``get_value_ptr`` is declined: the values live in the AERMOD process.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+import tomllib
+from pathlib import Path
+
+import numpy as np
+from bmipy import Bmi
+
+from .exchange import Exchange, ExchangeError
+from .inp import EMISSION_UNITS, emission_label, met_hours, output_units, surface_file
+
+__all__ = ["AermodBmi", "find_executable"]
+
+GRID_RECEPTORS = 0
+GRID_SOURCES = 1
+
+# AERMOD's output types (OUTTYP) and their quantities
+OUTPUTS = {"CONC": "air_pollutant__mass_concentration",
+           "DEPOS": "land_surface_pollutant__deposition_mass_per_area",
+           "DDEP": "land_surface_pollutant__dry_deposition_mass_per_area",
+           "WDEP": "land_surface_pollutant__wet_deposition_mass_per_area"}
+
+# source inputs: BMI name, exchange name
+EMISSION = "source_pollutant__emission_rate"
+EXIT_TEMPERATURE = "source_flue_gas__exit_temperature"
+EXIT_SPEED = "source_flue_gas__exit_speed"
+SOURCE_INPUTS = {EMISSION: "emission_rate", EXIT_TEMPERATURE: "exit_temperature", EXIT_SPEED: "exit_velocity"}
+
+# receptor outputs that don't change: BMI name, exchange name, units
+RECEPTOR_STATIC = {"land_surface__elevation": ("receptor_elevation", "m"),
+                   "receptor__hill_height_scale": ("receptor_hill_height", "m"),
+                   "receptor__flagpole_height": ("receptor_flagpole", "m")}
+
+
+def find_executable(given: str | os.PathLike | None = None) -> Path:
+    """The exchange-mode AERMOD executable: given, $AERMOD_EXCHANGE, build/exchange/ in a source checkout, or the
+    folder ``aermod-bmi build`` writes to."""
+    for cand in (given, os.environ.get("AERMOD_EXCHANGE")):
+        if cand:
+            return Path(cand).expanduser()
+    from .build import EXE, home
+    here = Path(__file__).resolve().parent
+    for folder in (here.parents[1] / "build" / "exchange", home() / "exchange"):
+        if (folder / f"aermod{EXE}").exists():
+            return folder / f"aermod{EXE}"
+    raise FileNotFoundError("no AERMOD exchange executable: run `aermod-bmi build` "
+                            "(tools/build_aermod.sh --exchange in a source checkout), or set AERMOD_EXCHANGE")
+
+
+@dataclasses.dataclass
+class _Var:
+    grid: int
+    units: str
+    get: str                  # exchange variable
+    slot: tuple[int, int] | None = None    # (group, type) of hourly_value
+    role: str = "out"         # "in" (settable, and readable) or "out"
+
+
+class AermodBmi(Bmi):
+    """AERMOD through BMI 2.0, one hour per step."""
+
+    def __init__(self):
+        self._x: Exchange | None = None
+        self._vars: dict[str, _Var] = {}
+        self._cache: dict[str, np.ndarray] = {}
+        self._cache_hour = -1
+        self._static: dict[str, np.ndarray] = {}
+        self._end = 0
+
+    # -- control --------------------------------------------------------
+
+    def initialize(self, config_file: str | None = None) -> None:
+        """Start AERMOD paused before its first hour.
+
+        ``config_file`` is either an AERMOD input file (AERMOD runs in its folder and writes ``<name>.out`` there,
+        and its other outputs where the input says) or a TOML file::
+
+            input = "path/to/case.inp"
+            output = "case.out"                   # optional, relative to the input's folder
+            executable = "path/to/aermod"         # optional
+
+        Event runs (an ``EV`` pathway), ``MAXDCONT`` and ``TTRM2`` can't be stepped and are refused.
+        """
+        if config_file is None:
+            raise ValueError("initialize needs an AERMOD input file or a TOML config file")
+        path = Path(config_file).expanduser()
+        if path.suffix.lower() == ".toml":
+            cfg = tomllib.loads(path.read_text())
+            base = path.parent
+        else:
+            cfg, base = {"input": str(path)}, Path.cwd()
+        inp = (base / cfg["input"]).resolve()
+        if not inp.is_file():
+            raise FileNotFoundError(f"no AERMOD input file {inp}")
+        exe = find_executable(cfg.get("executable") and (base / cfg["executable"]))
+        sfc = surface_file(inp)
+        self._x = Exchange(exe, inp, cfg.get("output"))
+        info = self._x.info
+        self._end = met_hours(sfc, info.end_date)
+        units = output_units(inp, info.types)
+        self._vars = {}
+        for t, typ in enumerate(info.types):
+            for g, grp in enumerate(info.groups):
+                self._vars[f"{OUTPUTS.get(typ, typ.lower())}:{grp}"] = _Var(GRID_RECEPTORS, units[typ],
+                                                                            "hourly_value", (g, t))
+        for name, (get, u) in RECEPTOR_STATIC.items():
+            self._vars[name] = _Var(GRID_RECEPTORS, u, get)
+        q_units = sorted({EMISSION_UNITS.get(s, "g s-1") for s in info.source_types})
+        q_units = q_units[0] if len(q_units) == 1 else " | ".join(q_units) + " (by source type)"
+        label = emission_label(inp)
+        if label:
+            q_units = f"{label} (the input's label; per m2 for area sources, per m for RLINE)"
+        self._vars[EMISSION] = _Var(GRID_SOURCES, q_units, "emission_rate", role="in")
+        self._vars[EXIT_TEMPERATURE] = _Var(GRID_SOURCES, "K", "exit_temperature", role="in")
+        self._vars[EXIT_SPEED] = _Var(GRID_SOURCES, "m s-1", "exit_velocity", role="in")
+        self._static = {k: self._x.get(k) for k in ("receptor_x", "receptor_y", "source_x", "source_y")}
+        for name, (get, _) in RECEPTOR_STATIC.items():
+            self._static[get] = self._x.get(get)
+
+    def update(self) -> None:
+        if self._x.hours_done >= self._end:
+            raise ValueError(f"the run has ended at hour {self._end}")
+        self._x.run(1)
+        self._at_end()
+
+    def update_until(self, time: float) -> None:
+        hours = time - self._x.hours_done
+        if hours != int(hours):
+            raise ValueError("AERMOD steps whole hours; update_until needs a whole number of hours")
+        if hours < 0:
+            raise ValueError(f"cannot go back from hour {self._x.hours_done} to {time}")
+        if time > self._end:
+            raise ValueError(f"{time} is past the end of the run ({self._end})")
+        if hours > 0:
+            self._x.run(int(hours))
+            self._at_end()
+
+    def _at_end(self) -> None:
+        """AERMOD learns its hour loop is over only when it tries to read past the last hour: at the last hour,
+        one more run collects its @ended. A pause there instead means the run has more hours than counted."""
+        if self._x.hours_done == self._end and not self._x.ended:
+            self._x.run(1)
+        if self._x.ended != (self._x.hours_done >= self._end):
+            raise ExchangeError(f"AERMOD {'ended' if self._x.ended else 'went on'} at hour {self._x.hours_done}; "
+                                f"its surface file and STARTEND give {self._end} hours")
+
+    def finalize(self) -> None:
+        """Once the run has ended, let AERMOD write its tables and output files; before that, stop it (its tables
+        are not written)."""
+        if self._x is None:
+            return
+        x, self._x = self._x, None
+        error = x.run_error
+        code = x.finish() if x.ended else x.stop()
+        if code != 0 or error:
+            raise ExchangeError(f"AERMOD exited with code {code}" + (" after a run-time error" if error else "")
+                                + f"; see {x.output_file}")
+
+    # -- extensions -----------------------------------------------------
+
+    @property
+    def run_dir(self) -> Path:
+        """The folder AERMOD runs in (its input file's)."""
+        return self._x.run_dir
+
+    @property
+    def output_file(self) -> Path:
+        """AERMOD's main output file."""
+        return self._x.output_file
+
+    @property
+    def ended(self) -> bool:
+        """True once AERMOD's hour loop has ended."""
+        return self._x.ended
+
+    @property
+    def date(self) -> int:
+        """The last hour's date and hour as AERMOD gives it (YYYYMMDDHH, hours 1-24); 0 before the first hour."""
+        return self._x.date
+
+    @property
+    def calm(self) -> bool:
+        """True if the last hour was calm (AERMOD computes no values for it)."""
+        return bool(self._hour()[1])
+
+    @property
+    def missing(self) -> bool:
+        """True if the last hour's meteorology was missing (no values computed)."""
+        return bool(self._hour()[2])
+
+    @property
+    def source_names(self) -> list[str]:
+        return list(self._x.info.sources)
+
+    @property
+    def source_types(self) -> list[str]:
+        return list(self._x.info.source_types)
+
+    @property
+    def groups(self) -> list[str]:
+        """Source group IDs."""
+        return list(self._x.info.groups)
+
+    @property
+    def output_types(self) -> list[str]:
+        """AERMOD's output types in this run: CONC, DEPOS, DDEP, WDEP."""
+        return list(self._x.info.types)
+
+    def get_grid_object_names(self, grid: int) -> list[str]:
+        """Source IDs for the source grid; receptors have no names, so their indices as strings."""
+        if grid == GRID_SOURCES:
+            return self.source_names
+        return [str(i) for i in range(self.get_grid_size(grid))]
+
+    def get_source_index(self, source_id: str) -> int:
+        return self._x.info.sources.index(source_id)
+
+    def hourly_values(self) -> np.ndarray:
+        """The last hour's values for every output type, group and receptor, shape (types, groups, receptors)."""
+        info = self._x.info
+        return self._fetch("hourly_value").reshape(len(info.types), len(info.groups), info.receptors)
+
+    # -- internals ------------------------------------------------------
+
+    def _var(self, name: str) -> _Var:
+        try:
+            return self._vars[name]
+        except KeyError:
+            raise KeyError(f"{name!r} isn't a variable of this run") from None
+
+    def _fetch(self, get: str) -> np.ndarray:
+        if self._cache_hour != self._x.hours_done:
+            self._cache, self._cache_hour = {}, self._x.hours_done
+        if get not in self._cache:
+            self._cache[get] = self._x.get(get)
+        return self._cache[get]
+
+    def _hour(self) -> np.ndarray:
+        return self._fetch("hour")
+
+    def _values(self, name: str) -> np.ndarray:
+        var = self._var(name)
+        if var.get in self._static:
+            return self._static[var.get]
+        if var.slot is not None:
+            g, t = var.slot
+            return self.hourly_values()[t, g]
+        return self._fetch(var.get)
+
+    # -- information ----------------------------------------------------
+
+    def get_component_name(self) -> str:
+        return "AERMOD 26135 (aermod-bmi)"
+
+    def get_input_item_count(self) -> int:
+        return len(self.get_input_var_names())
+
+    def get_output_item_count(self) -> int:
+        return len(self.get_output_var_names())
+
+    def get_input_var_names(self) -> tuple[str, ...]:
+        return tuple(n for n, v in self._vars.items() if v.role == "in")
+
+    def get_output_var_names(self) -> tuple[str, ...]:
+        return tuple(self._vars)
+
+    # -- variables ------------------------------------------------------
+
+    def get_var_grid(self, name: str) -> int:
+        return self._var(name).grid
+
+    def get_var_type(self, name: str) -> str:
+        self._var(name)
+        return "float64"
+
+    def get_var_units(self, name: str) -> str:
+        return self._var(name).units
+
+    def get_var_itemsize(self, name: str) -> int:
+        self._var(name)
+        return 8
+
+    def get_var_nbytes(self, name: str) -> int:
+        return 8 * self.get_grid_size(self.get_var_grid(name))
+
+    def get_var_location(self, name: str) -> str:
+        self._var(name)
+        return "node"
+
+    # -- time -----------------------------------------------------------
+
+    def get_current_time(self) -> float:
+        return float(self._x.hours_done)
+
+    def get_start_time(self) -> float:
+        return 0.0
+
+    def get_end_time(self) -> float:
+        return float(self._end)
+
+    def get_time_units(self) -> str:
+        return "h"
+
+    def get_time_step(self) -> float:
+        return 1.0
+
+    # -- values ---------------------------------------------------------
+
+    def get_value(self, name: str, dest: np.ndarray) -> np.ndarray:
+        dest[:] = self._values(name)
+        return dest
+
+    def get_value_ptr(self, name: str) -> np.ndarray:
+        raise NotImplementedError("AERMOD's values live in the AERMOD process; use get_value")
+
+    def get_value_at_indices(self, name: str, dest: np.ndarray, inds: np.ndarray) -> np.ndarray:
+        dest[:] = self._values(name)[np.asarray(inds, dtype=int)]
+        return dest
+
+    def set_value(self, name: str, src: np.ndarray) -> None:
+        """Set every source's value for the next hour; NaN leaves a source as it is."""
+        var = self._var(name)
+        if var.role != "in":
+            raise KeyError(f"{name!r} isn't an input; inputs are {self.get_input_var_names()}")
+        src = np.asarray(src, dtype=np.float64).ravel()
+        n = self.get_grid_size(var.grid)
+        if src.size != n:
+            raise ValueError(f"{name}: {src.size} values for {n} sources")
+        self._x.set_all(SOURCE_INPUTS[name], src)
+
+    def set_value_at_indices(self, name: str, inds: np.ndarray, src: np.ndarray) -> None:
+        """Set the sources at ``inds`` (0-based) for the next hour; the others stay as they are."""
+        var = self._var(name)
+        if var.role != "in":
+            raise KeyError(f"{name!r} isn't an input; inputs are {self.get_input_var_names()}")
+        inds = np.atleast_1d(np.asarray(inds, dtype=int))
+        src = np.broadcast_to(np.asarray(src, dtype=np.float64), inds.shape)
+        if not np.isfinite(src).all():
+            raise ValueError(f"{name}: values must be finite")
+        n = self.get_grid_size(var.grid)
+        if inds.size and (inds.min() < 0 or inds.max() >= n):
+            raise IndexError(f"{name}: indices must be 0..{n - 1}")
+        full = np.full(n, np.nan)
+        full[inds] = src
+        self._x.set_all(SOURCE_INPUTS[name], full)
+
+    # -- grids ----------------------------------------------------------
+
+    def get_grid_type(self, grid: int) -> str:
+        self._grid(grid)
+        return "points"
+
+    def get_grid_rank(self, grid: int) -> int:
+        self._grid(grid)
+        return 2
+
+    def get_grid_size(self, grid: int) -> int:
+        return self._grid(grid)
+
+    def get_grid_node_count(self, grid: int) -> int:
+        return self._grid(grid)
+
+    def _grid(self, grid: int) -> int:
+        if grid == GRID_RECEPTORS:
+            return self._x.info.receptors
+        if grid == GRID_SOURCES:
+            return len(self._x.info.sources)
+        raise KeyError(f"no grid {grid}: 0 is the receptors, 1 the sources")
+
+    def get_grid_x(self, grid: int, x: np.ndarray) -> np.ndarray:
+        """x in AERMOD's coordinates, m."""
+        self._grid(grid)
+        x[:] = self._static["receptor_x" if grid == GRID_RECEPTORS else "source_x"]
+        return x
+
+    def get_grid_y(self, grid: int, y: np.ndarray) -> np.ndarray:
+        self._grid(grid)
+        y[:] = self._static["receptor_y" if grid == GRID_RECEPTORS else "source_y"]
+        return y
+
+    def get_grid_z(self, grid: int, z: np.ndarray) -> np.ndarray:
+        raise NotImplementedError("the grids are 2-D; receptor heights are variables (land_surface__elevation, "
+                                  "receptor__flagpole_height)")
+
+    def get_grid_shape(self, grid, shape):
+        raise NotImplementedError("unstructured points")
+
+    def get_grid_spacing(self, grid, spacing):
+        raise NotImplementedError("unstructured points")
+
+    def get_grid_origin(self, grid, origin):
+        raise NotImplementedError("unstructured points")
+
+    def get_grid_edge_count(self, grid):
+        raise NotImplementedError("points have no edges")
+
+    def get_grid_face_count(self, grid):
+        raise NotImplementedError("points have no faces")
+
+    def get_grid_edge_nodes(self, grid, edge_nodes):
+        raise NotImplementedError("points have no edges")
+
+    def get_grid_face_edges(self, grid, face_edges):
+        raise NotImplementedError("points have no faces")
+
+    def get_grid_face_nodes(self, grid, face_nodes):
+        raise NotImplementedError("points have no faces")
+
+    def get_grid_nodes_per_face(self, grid, nodes_per_face):
+        raise NotImplementedError("points have no faces")
