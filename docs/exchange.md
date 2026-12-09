@@ -58,6 +58,7 @@ and collects that `@ended` itself.
 | `@names <n> <id> ...` | identifiers (AERMOD's never hold spaces) |
 | `@info <protocol> <sources> <receptors> <groups> <types> <start date> <end date>` | sizes, and `STARTEND` dates (0 and 2147123124 when not set) |
 | `@error <text>` | refused; nothing changed |
+| `@branched <pid>` | the branch was made; it is process `<pid>` |
 | `@bye` | stopping |
 
 If AERMOD stops (a fatal setup error, an unsupported option), the channel closes; its reasons are in
@@ -75,6 +76,8 @@ If AERMOD stops (a fatal setup error, an unsupported option), the channel closes
 | `get <variable>` | `@bin n` and the values |
 | `set <variable> <source> <value>` | `@ok`; source is 1-based |
 | `setv <variable> <n>` | `@send`, then the caller sends `n` reals, then `@ok`; one per source, NaN leaves a source to AERMOD; all or nothing |
+| `flush` | `@ok` once everything AERMOD has written is on disk |
+| `branch "<old root>" "<new root>" "<command fifo>" "<reply fifo>"` | `@branched <pid>`; the branch replies on its own pipe (Branching) |
 | `ping` | `@ok` |
 | `echo <n>` | `@send`, then sends the `n` reals back: a check of the channel |
 
@@ -105,9 +108,34 @@ Exit temperature and velocity can't be set for capped and horizontal stacks (`PO
 parameters AERMOD adjusts at setup. Set values are treated as AERMOD treats an hourly emissions file's (`HRQEXT`),
 and a test shows the same numbers given both ways give identical output.
 
+## Branching
+
+A paused AERMOD can be duplicated, so the hours before a choice are run once and each scenario goes on from them:
+
+1. The caller sends `flush`, so everything AERMOD has written is on disk, and copies the run folder (`<old root>`,
+   which must hold every file AERMOD writes) to `<new root>`.
+2. It makes two named pipes and sends `branch`, with the paths in double quotes.
+3. AERMOD checks that every file it writes is inside `<old root>` (or replies `@error`), then forks. The parent
+   replies `@branched <pid>` and carries on as before.
+4. The child gives up the parent's channels and moves to its working folder's place in `<new root>`. Then:
+   - **Files it reads hour by hour** (`ACTION='READ'`: meteorology, hourly emissions, background, ozone, NOx) get a
+     descriptor of their own at the same offset (`axc_remap_read`). A forked process shares its open files'
+     offsets with its parent, so without this one process's reads would move the other's. gfortran's read buffer
+     was copied by the fork and stays valid.
+   - **Files it writes** are closed and opened again, at their end, in `<new root>`, so gfortran records the new
+     file. AERMOD asks whether its error file is open by name at the end (`INQUIRE (FILE=MSGFIL, ...)`), and
+     gfortran answers by the file's device and inode.
+5. The child opens the command pipe as its standard input and the reply pipe for its replies, in that order (the
+   caller opens them in the same order), and replies there with the same `@paused` line.
+
+Both then hold the same state: AERMOD's averages and tables so far, and any values set for the next hour. Each goes
+on by itself and writes its own outputs. `tests/test_branch.py` checks that a branch, and the run it
+came from, write exactly what the run would have written without branching. Branches of branches work the same
+way.
+
 ## Not supported
 
 - `MAXDCONT`, which saves each hour's emissions before a set value could replace them, and the TTRM comparison
   option (`TTRM2`). AERMOD replies `@error` at the first pause and stops.
 - Event runs (inputs with an `EV` pathway), which AERMOD processes in `EVLOOP`, not the hour loop.
-- Branching. It comes next, by `fork` as in swatplus-bmi.
+- Branching on Windows, which has no `fork`.

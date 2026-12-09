@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Branching: `AermodBmi.branch(run_dir)` duplicates a paused AERMOD with `fork`, and the copy goes on in a copy of
+  the run folder (docs/exchange.md, Branching). Files AERMOD reads hour by hour get descriptors of their own at the
+  same offset; files it writes are opened again in the copy. A branch, and the run it came from, write exactly
+  what the run would have written unbranched. Linux and macOS; refused on Windows. The TOML config's `run_dir` names
+  the folder a branch copies.
 - `AermodBmi`, AERMOD as a BMI 2.0 model in Python (package `aermod-bmi`): one step per hour of meteorology, the
   hour's concentration and deposition at every receptor by source group, and each source's emission rate and each
   stack's exit temperature and velocity as inputs for the next hour. Stepped through it, AERMOD writes output

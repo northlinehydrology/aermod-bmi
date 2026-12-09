@@ -6,8 +6,8 @@ written so that a facility's air emissions can be stepped hour by hour with the 
 through the wrapper, AERMOD gives the same output as stock AERMOD on the same machine.** The rules below follow from
 that.
 
-AERMOD's side, the exchange mode ([docs/exchange.md](docs/exchange.md)), and the Python BMI class exist; branching
-and background ozone and NOx as inputs are next. Issues and discussion are welcome now.
+AERMOD's side, the exchange mode ([docs/exchange.md](docs/exchange.md)), the Python BMI class and branching exist;
+background ozone and NOx as inputs are next. Issues and discussion are welcome now.
 
 ## Ways to contribute
 
