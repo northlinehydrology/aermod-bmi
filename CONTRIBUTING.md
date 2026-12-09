@@ -42,7 +42,9 @@ python3 -I tools/check_exchange.py build/stock/aermod build/exchange/aermod test
 uv sync && uv run pytest
 ```
 
-CI runs the same on Linux, macOS and Windows (`.github/workflows/test.yml`).
+CI runs the same on Linux, macOS and Windows (`.github/workflows/test.yml`). A release is a tag `v*` with the
+version in `pyproject.toml`, `src/aermod_bmi/__init__.py`, `CITATION.cff` and a `CHANGELOG.md` heading
+(`.github/workflows/publish.yml`; `uv run python tools/check_wheel.py --stock build/stock/aermod` is its wheel check).
 
 ## Conduct
 

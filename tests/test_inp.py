@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from aermod_bmi.exchange import NO_END
-from aermod_bmi.inp import met_hours, output_units, records, surface_file
+from aermod_bmi.inp import emission_label, met_hours, output_units, records, surface_file
 
 from conftest import EPA
 
@@ -54,3 +54,12 @@ def test_output_units(tmp_path):
     assert output_units(inp, ["CONC", "WDEP"]) == {"CONC": "PARTS/M**3", "WDEP": "ug m-2"}
     assert output_units(EPA / "inputs" / "testgas.inp", ["CONC", "DDEP", "WDEP"]) == {
         "CONC": "ug m-3", "DDEP": "ug m-2", "WDEP": "ug m-2"}
+
+
+def test_emission_label(tmp_path):
+    inp = tmp_path / "x.inp"
+    inp.write_text("SO STARTING\n   EMISUNIT 1.0E6 GRAMS/SEC MICROGRAMS/M**3\nSO FINISHED\n")
+    assert emission_label(inp) is None
+    inp.write_text("SO STARTING\n   EMISUNIT 1.26E5 LB/HR MICROGRAMS/M**3\nSO FINISHED\n")
+    assert emission_label(inp) == "LB/HR"
+    assert emission_label(EPA / "inputs" / "aertest.inp") is None
