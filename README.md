@@ -57,7 +57,8 @@ The same design as [swatplus-bmi](https://github.com/northlinehydrology/swatplus
   One AERMOD per process; a paused AERMOD can be duplicated with `fork` to branch scenarios (not on Windows).
 - **Python's side (done).** `AermodBmi`, a BMI 2.0 model with hours as its time unit.
 - **Inputs:** each source's emission rate, and each stack's exit temperature and velocity, so plume rise follows
-  load. Background ozone and NOx for the NO2 options are planned.
+  load; for the NO2 options (OLM, PVMRM, TTRM, GRSM), background ozone and NOx by sector, standing in for their
+  hourly files' values.
 - **Outputs:** hourly concentration (µg/m³) and dry and wet deposition (g/m² over the hour) by receptor and source
   group.
 - **Weather:** AERMOD keeps reading AERMET's files. AERMET's onsite path can take a gridded weather record's wind,
@@ -92,7 +93,9 @@ while m.get_current_time() < m.get_end_time():
 m.finalize()                                  # AERMOD writes its tables and output files
 ```
 
-Two grids of points in AERMOD's coordinates (m): the receptors (grid 0) and the sources (grid 1).
+Two grids of points in AERMOD's coordinates (m): the receptors (grid 0) and the sources (grid 1). Runs that read
+hourly background ozone or NOx files for the NO2 options also have a grid of their sectors (`vector`, one node per
+sector): ozone is grid 2, NOx grid 3.
 
 | Variable | Grid | Units | |
 |---|---|---|---|
@@ -103,9 +106,13 @@ Two grids of points in AERMOD's coordinates (m): the receptors (grid 0) and the 
 | `source_pollutant__emission_rate` | sources | g/s (g/s/m² for area, open pit and `LINE` sources; g/s/m for `RLINE`) | input and output |
 | `source_flue_gas__exit_temperature` | sources | K | input and output; `POINT` sources only |
 | `source_flue_gas__exit_speed` | sources | m/s | input and output; `POINT` sources only |
+| `atmosphere_ozone__background_concentration` | ozone sectors (grid 2) | the hourly file's (ppb, ppm, ug m-3) | input and output; runs with an hourly ozone file for an NO2 option |
+| `atmosphere_nitrogen~oxides__background_concentration` | NOx sectors (grid 3) | the hourly file's, as NO2 | input and output; GRSM runs with an hourly NOx file |
 
 Values read after an update are AERMOD's own for the hour just done, to the bit. A value set applies to the next
-hour only, as a line of AERMOD's hourly emissions file would; NaN leaves a source to AERMOD. Time 0 is before the
+hour only, as a line of AERMOD's hourly emissions file would; NaN leaves a source to AERMOD. Background ozone and
+NOx set stand in for their hourly files' values for the hour, before AERMOD's checks, so AERMOD treats them as it
+would the file's (docs/exchange.md). Time 0 is before the
 surface file's first record, and the run has one step per record up to `STARTEND`'s end: AERMOD reads, and the
 model steps through, records before a `STARTEND` start too, with zero values. Runs with `MAXDCONT` or `TTRM2`, and
 event runs, can't be stepped (docs/exchange.md). `get_value_ptr` is declined: the values live in the AERMOD

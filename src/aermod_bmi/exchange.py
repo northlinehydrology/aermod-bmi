@@ -28,7 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
-PROTOCOL = 1
+PROTOCOL = 2
 NO_END = 2147123124            # AERMOD's IEDATE when STARTEND isn't given
 
 
@@ -74,6 +74,9 @@ class Info:
     types: list[str]            # output types: CONC, DEPOS, DDEP, WDEP
     start_date: int             # STARTEND start, YYYYMMDDHH (0 when not given)
     end_date: int               # STARTEND end, YYYYMMDDHH (NO_END when not given)
+    ozone_sectors: list[str] = dataclasses.field(default_factory=list)   # per sector, the hourly ozone file's
+    #                             units (PPB, PPM, UG/M3), or "-" for none; empty when AERMOD reads no hourly ozone
+    nox_sectors: list[str] = dataclasses.field(default_factory=list)     # the same for hourly NOx (GRSM)
 
 
 class Exchange:
@@ -120,8 +123,11 @@ class Exchange:
         if word != "@start":
             raise ExchangeError(f"expected @start, got: {word} {' '.join(rest)}")
         if int(rest[0]) != PROTOCOL:
-            self.stop()
-            raise ExchangeError(f"AERMOD speaks exchange protocol {rest[0]}, this wrapper {PROTOCOL}")
+            # another protocol: send it nothing, just end it
+            self.proc.kill()
+            self._close(self.proc.wait(timeout=60))
+            raise ExchangeError(f"{self.executable} speaks exchange protocol {rest[0]}, this aermod-bmi {PROTOCOL}: "
+                                "it was built by another version; build it again with `aermod-bmi build`")
         self._paused()
         self.info = self._read_info()
 
@@ -203,7 +209,8 @@ class Exchange:
         p, nsrc, nrec, ngrp, ntyp, isdate, iedate = map(int, self._expect("@info"))
         info = Info(protocol=p, sources=self._names("sources"), source_types=self._names("source_types"),
                     receptors=nrec, groups=self._names("groups"), types=self._names("types"),
-                    start_date=isdate, end_date=iedate)
+                    start_date=isdate, end_date=iedate, ozone_sectors=self._names("ozone_sectors"),
+                    nox_sectors=self._names("nox_sectors"))
         if (len(info.sources), len(info.groups), len(info.types)) != (nsrc, ngrp, ntyp):
             raise ExchangeError(f"names don't match the sizes in @info: {info}")
         return info
@@ -223,7 +230,7 @@ class Exchange:
         return self._array()
 
     def set(self, name: str, source: int, value: float) -> None:
-        """Set one source's value (0-based) for the next hour only."""
+        """Set one source's (or, for ozone and nox, one sector's) value, 0-based, for the next hour only."""
         v = float(value)
         if not np.isfinite(v):
             raise ExchangeError(f"{name}: a value must be a finite number, not {v}")
@@ -231,7 +238,7 @@ class Exchange:
         self._expect("@ok")
 
     def set_all(self, name: str, values) -> None:
-        """One value per source for the next hour; NaN leaves a source as it is (AERMOD's own, or a value already
+        """One value per source (per sector for ozone and nox) for the next hour; NaN leaves a source as it is (AERMOD's own, or a value already
         set while paused). All or nothing: if AERMOD refuses any value, it keeps none."""
         v = np.ascontiguousarray(values, dtype="<f8").ravel()
         self._send(f"setv {name} {len(v)}")

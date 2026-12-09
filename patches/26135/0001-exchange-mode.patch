@@ -1,6 +1,6 @@
 diff --color -ru a/aermod.f b/aermod.f
---- a/aermod.f
-+++ b/aermod.f
+--- a/aermod.f	2026-12-09 02:29:17
++++ b/aermod.f	2026-12-09 02:29:41
 @@ -32,6 +32,7 @@
  C     Variable Declarations
        USE MAIN1
@@ -48,19 +48,75 @@ diff --color -ru a/aermod.f b/aermod.f
  C*----
  C        Retrive ILINE From ILSAVE
           ILINE = ILSAVE
-@@ -1500,6 +1510,9 @@
- 
+@@ -1501,6 +1511,9 @@
        END DO HOUR_LOOP
  C     End Hourly LOOP
-+
+ 
 +C     exchange mode: report the end and wait to finish
 +      CALL EXCH_END
- 
++
  C     Check for TOXXFILE Option, Fill Buffer and Dump to File - 9/29/92
        IF (TXFILE) THEN
+          IDUM = 0
+@@ -2520,6 +2533,7 @@
+ C*
+ C*    Variable Declarations
+       USE MAIN1
++      USE AERMOD_EXCHANGE, ONLY: EXCH_O3
+       IMPLICIT NONE
+       CHARACTER MODNAM*12
+ 
+@@ -2590,6 +2604,9 @@
+      &                                              IO3DY, IO3HR,
+      &                                              O3CONC
+                END IF
++C ---          exchange mode: a value set for this sector stands in for
++C              the file's, as if the file had it
++               CALL EXCH_O3(I, O3CONC)
+ 
+ C        D001 Call CENT_DATE to determine the current Julian Day and Calculate Current Gregorian Date First Convert Year to 4-Digit Value Wood 9/15/22
+          IF(IO3YR .LE. 99) THEN
+@@ -2683,6 +2700,9 @@
+      &                                              IO3DY, IO3HR,
+      &                                              O3TEMP
+                END IF
++C ---          exchange mode: a value set for this sector stands in for
++C              the file's, as if the file had it
++               CALL EXCH_O3(I, O3TEMP)
+ 
+ C        D001 Call CENT_DATE to determine the current Julian Day and Calculate Current Gregorian Date First Convert Year to 4-Digit Value Wood 9/15/22
+          IF(IO3YR .LE. 99) THEN
+@@ -3086,6 +3106,7 @@
+ C*
+ C*    Variable Declarations
+       USE MAIN1
++      USE AERMOD_EXCHANGE, ONLY: EXCH_NOX
+       IMPLICIT NONE
+       CHARACTER MODNAM*12
+ 
+@@ -3154,6 +3175,9 @@
+      &                                              INOXDY, INOXHR,
+      &                                              NOXBGCONC
+                END IF
++C ---          exchange mode: a value set for this sector stands in for
++C              the file's, as if the file had it
++               CALL EXCH_NOX(I, NOXBGCONC)
+ 
+ C        D001 Call CENT_DATE to determine the current Julian Day and Calculate Current Gregorian Date First Convert Year to 4-Digit Value Wood 9/15/22
+          IF (INOXYR .LE. 99) THEN
+@@ -3222,6 +3246,9 @@
+      &                                              INOXDY, INOXHR,
+      &                                              NOXTEMP
+                END IF
++C ---          exchange mode: a value set for this sector stands in for
++C              the file's, as if the file had it
++               CALL EXCH_NOX(I, NOXTEMP)
+ C        D001 Call CENT_DATE to determine the current Julian Day and Calculate Current Gregorian Date First Convert Year to 4-Digit Value Wood 9/15/22
+          IF (INOXYR .LE. 99) THEN
+              CALL CENT_DATE(INOXYR2,INOXYR)
 diff --color -ru a/calc2.f b/calc2.f
---- a/calc2.f
-+++ b/calc2.f
+--- a/calc2.f	2026-12-09 02:29:17
++++ b/calc2.f	2026-12-09 02:29:41
 @@ -2137,6 +2137,7 @@
  
  C     Variable Declarations

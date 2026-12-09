@@ -29,6 +29,7 @@ ozone and NOx, computes the hour and adds it to its averages. The patch adds:
 | `EXCH_PAUSE` | top of the hour loop, before `METEXT` | puts AERMOD's own source values back, replies `@paused`, serves commands |
 | `EXCH_APPLY` | after the hour's emissions, background, ozone and NOx are read, before the hour is computed | records the hour, puts values set while paused in place for this hour, clears the hour's values |
 | `EXCH_END` | after the hour loop, before AERMOD writes its tables | replies `@ended`, serves commands until `finish` |
+| `EXCH_O3`, `EXCH_NOX` | in `O3EXT` and `NOXEXT`, right after each sector's hourly ozone or NOx record is read | a value set while paused stands in for the record's value, before AERMOD checks, converts and keeps it |
 | sums | `SUMVAL`, `SUMBACK`, `SUMBACK_NO2`, `SUMVALPSD` in `calc2.f` | adds each hour's value where AERMOD adds it to its averages |
 
 The hour's values are summed in the same routines and the same order as AERMOD's own averages, so they are AERMOD's
@@ -73,9 +74,10 @@ If AERMOD stops (a fatal setup error, an unsupported option), the channel closes
 | `stop` | `@bye`, and AERMOD stops without writing its tables |
 | `info` | `@info ...` |
 | `names sources`, `source_types`, `groups`, `types` | `@names ...`, in AERMOD's order |
+| `names ozone_sectors`, `nox_sectors` | `@names <n> ...`: per sector, its hourly file's units (`PPB`, `PPM`, `UG/M3`) or `-` for none; `n` is 0 when AERMOD reads no hourly ozone (NOx) values in this run |
 | `get <variable>` | `@bin n` and the values |
-| `set <variable> <source> <value>` | `@ok`; source is 1-based |
-| `setv <variable> <n>` | `@send`, then the caller sends `n` reals, then `@ok`; one per source, NaN leaves a source to AERMOD; all or nothing |
+| `set <variable> <index> <value>` | `@ok`; index is the 1-based source, or sector for `ozone` and `nox` |
+| `setv <variable> <n>` | `@send`, then the caller sends `n` reals, then `@ok`; one per source (sector), NaN leaves one to AERMOD; all or nothing |
 | `flush` | `@ok` once everything AERMOD has written is on disk |
 | `branch "<old root>" "<new root>" "<command fifo>" "<reply fifo>"` | `@branched <pid>`; the branch replies on its own pipe (Branching) |
 | `ping` | `@ok` |
@@ -95,6 +97,8 @@ Read with `get`:
 | `emission_rate` | sources | g/s (g/s/m² for area sources) | used in the last hour |
 | `exit_temperature` | sources | K | used in the last hour; NaN for sources that aren't stacks |
 | `exit_velocity` | sources | m/s | used in the last hour; NaN for sources that aren't stacks |
+| `ozone` | ozone sectors | the hourly file's | the last hour's value as read or set, before AERMOD's checks; NaN for a sector with no file |
+| `nox` | NOx sectors | the hourly file's, as NO2 | the same, for GRSM's NOx background |
 
 Set with `set` or `setv`, for the next hour:
 
@@ -107,6 +111,20 @@ Set with `set` or `setv`, for the next hour:
 Exit temperature and velocity can't be set for capped and horizontal stacks (`POINTCAP`, `POINTHOR`), whose
 parameters AERMOD adjusts at setup. Set values are treated as AERMOD treats an hourly emissions file's (`HRQEXT`),
 and a test shows the same numbers given both ways give identical output.
+
+Background ozone and NOx, by sector, for the next hour:
+
+| Variable | Runs | |
+|---|---|---|
+| `ozone` | OLM, PVMRM, TTRM or GRSM with an hourly ozone file (`OZONEFIL`) | 0 or more and under 900, in the file's units |
+| `nox` | GRSM with an hourly NOx file (`NOX_FILE`) | 0 or more, in the file's units, as NO2 |
+
+A value set stands in for the value AERMOD reads from that sector's file for the next hour, before AERMOD does
+anything with it, so it is treated exactly as the file's would be: converted to µg/m³, raised to AERMOD's minimum
+on stable hours (unless `NOMINO3`), and kept for the past 24 hours' maximum that minimum comes from. Only sectors
+read from a file can be set; values that AERMOD would read as missing (negative, or 900 and over for ozone) are
+refused rather than passed on. A test steps EPA's OLM, PVMRM and GRSM cases over files with the wrong values, sets
+the right ones each hour, and gets output identical to stock AERMOD's on the right files.
 
 ## Branching
 
