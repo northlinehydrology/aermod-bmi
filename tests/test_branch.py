@@ -143,6 +143,22 @@ def test_a_branch_dropped_unfinished_stops(exchange_exe, tmp_path):
     p.finalize()
 
 
+@fork_only
+def test_paths_with_spaces(exchange_exe, tmp_path):
+    """A run folder and a branch folder with spaces in their names (the paths cross to AERMOD in quotes)."""
+    work = make_case(tmp_path / "a run")
+    p = start(exchange_exe, work, "aertest")
+    go(p, 30)
+    b = p.branch(tmp_path / "scenario b, with spaces")
+    want, got = {}, {}
+    go(p, 96, None, want)
+    go(b, 96, None, got)
+    p.finalize()
+    b.finalize()
+    assert all((got[k] == want[k]).all() for k in want)
+    same_files(work, tmp_path / "scenario b, with spaces")
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_no_branching_on_windows(exchange_exe, tmp_path):
     m = start(exchange_exe, make_case(tmp_path / "case"), "aertest")

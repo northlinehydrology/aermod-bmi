@@ -112,7 +112,11 @@ class Exchange:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._err)
         self.pid = self.proc.pid
         self._in, self._out = self.proc.stdin, self.proc.stdout
-        word, *rest = self._line().split()
+        try:
+            word, *rest = self._line().split()
+        except ExchangeError as e:
+            raise ExchangeError("AERMOD stopped before its first hour (a setup error in the input, or RUNORNOT NOT): "
+                                + str(e)) from None
         if word != "@start":
             raise ExchangeError(f"expected @start, got: {word} {' '.join(rest)}")
         if int(rest[0]) != PROTOCOL:
