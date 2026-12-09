@@ -1,6 +1,7 @@
 # aermod-bmi
 
 [![test](https://github.com/northlinehydrology/aermod-bmi/actions/workflows/test.yml/badge.svg)](https://github.com/northlinehydrology/aermod-bmi/actions/workflows/test.yml)
+[![PyPI](https://img.shields.io/pypi/v/aermod-bmi)](https://pypi.org/project/aermod-bmi/)
 
 A Basic Model Interface ([BMI 2.0](https://bmi.readthedocs.io), CSDMS) for AERMOD, EPA's preferred model for
 dispersion near a source (40 CFR 51, Appendix W). Stock AERMOD stepped one hour at a time under outside control:
@@ -9,8 +10,9 @@ emissions in, concentrations and deposition out, with output identical to an unp
 **aermod-bmi is not affiliated with or endorsed by the U.S. Environmental Protection Agency.** It is named for
 AERMOD so that people looking for that model can find it, and it will be renamed if EPA asks.
 
-**Status: alpha, not yet released.** [docs/feasibility.md](docs/feasibility.md) reads AERMOD 26135's source and
-finds a faithful wrapper possible, with conditions. What exists today:
+**Status:** 0.1.0, released 2026-12-09 ([PyPI](https://pypi.org/project/aermod-bmi/)), alpha: the interface may
+still change. It works with AERMOD 26135. [docs/feasibility.md](docs/feasibility.md) reads that version's source and
+finds a faithful wrapper possible, with conditions. What it has:
 
 - `AermodBmi`, a BMI 2.0 model in Python with hours as its time unit (below);
 - the exchange mode it runs on ([docs/exchange.md](docs/exchange.md)): a patch to EPA's source (`patches/26135/`)
@@ -22,7 +24,8 @@ finds a faithful wrapper possible, with conditions. What exists today:
   `tools/compare_epa_cases.py`), and one that checks the exchange mode against stock AERMOD
   (`tools/check_exchange.py`);
 - CI that builds both on Linux, macOS and Windows and checks them, and the Python package, on two of EPA's test
-  cases.
+  cases; before a release, the wheel is installed alone on each, builds its own AERMOD and runs the whole suite
+  (`tools/check_wheel.py`).
 
 On macOS 14 (Apple silicon) with gfortran 16, all 61 of EPA's test cases run; 164 of 205 reference files are
 identical and the rest are within 0.2% of each file's peak value ([COMPATIBILITY.md](COMPATIBILITY.md)).
@@ -69,8 +72,9 @@ Two limits come from AERMOD itself (details in the feasibility note):
 ## Use from Python
 
 ```bash
-pip install git+https://github.com/northlinehydrology/aermod-bmi   # not yet on PyPI
-aermod-bmi build        # downloads EPA's source, checks it, patches it and builds AERMOD (needs gfortran, gcc, git)
+pip install aermod-bmi  # or: uv add aermod-bmi
+aermod-bmi build        # downloads EPA's source, checks it, patches it and builds AERMOD
+                        # (needs bash, curl, unzip, git, gcc and gfortran)
 ```
 
 ```python
@@ -96,7 +100,7 @@ Two grids of points in AERMOD's coordinates (m): the receptors (grid 0) and the 
 | `land_surface_pollutant__deposition_mass_per_area:<group>` | receptors | AERMOD's (g/m² over the hour by default) | total deposition, with `DEPOS` |
 | `land_surface_pollutant__dry_deposition_mass_per_area:<group>`, `..._wet_...` | receptors | as above | with `DDEP`, `WDEP` |
 | `land_surface__elevation`, `receptor__hill_height_scale`, `receptor__flagpole_height` | receptors | m | |
-| `source_pollutant__emission_rate` | sources | g/s (g/s/m² for area sources) | input and output |
+| `source_pollutant__emission_rate` | sources | g/s (g/s/m² for area, open pit and `LINE` sources; g/s/m for `RLINE`) | input and output |
 | `source_flue_gas__exit_temperature` | sources | K | input and output; `POINT` sources only |
 | `source_flue_gas__exit_speed` | sources | m/s | input and output; `POINT` sources only |
 

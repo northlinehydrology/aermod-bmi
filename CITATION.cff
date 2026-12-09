@@ -2,6 +2,8 @@ cff-version: 1.2.0
 message: "If you use aermod-bmi in your work, please cite it as below."
 title: "aermod-bmi: EPA's AERMOD stepped one hour at a time through the Basic Model Interface"
 type: software
+version: 0.1.0
+date-released: 2026-12-09
 authors:
   - family-names: Sommerlot
     given-names: Andrew
