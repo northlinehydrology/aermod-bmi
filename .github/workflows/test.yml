@@ -9,6 +9,9 @@
 # identical to the stock build's; the hour's values read through the exchange are AERMOD's own; a value set applies
 # to the next hour only; hourly emissions set through the exchange give the same results as the same numbers in an
 # hourly emissions file; and the protocol answers as documented (tools/check_exchange.py).
+#
+# Python: the package's tests (tests/) against both builds, and `aermod-bmi build` from the package's own copy of
+# the build files.
 
 name: test
 
@@ -53,3 +56,17 @@ jobs:
         run: cat build/epa/compare.tsv || true
       - name: Check the exchange mode against stock AERMOD
         run: python -I tools/check_exchange.py build/stock/aermod build/exchange/aermod tests/epa build/check_exchange
+      - uses: astral-sh/setup-uv@v5
+      - name: Python, the package and pytest from uv.lock
+        run: uv sync --locked
+      - name: The package's tests
+        env:
+          AERMOD_BMI_REQUIRE: "1"
+        run: uv run pytest -q
+      - name: aermod-bmi build
+        env:
+          AERMOD_BMI_HOME: ${{ runner.temp }}/aermod-bmi-home
+        run: |
+          uv run aermod-bmi build
+          uv run aermod-bmi where
+          AERMOD_EXCHANGE="$(uv run aermod-bmi where)" AERMOD_BMI_REQUIRE=1 uv run pytest -q tests/test_bmi.py -k information
