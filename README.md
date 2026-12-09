@@ -9,18 +9,20 @@ emissions in, concentrations and deposition out, with output identical to an unp
 **aermod-bmi is not affiliated with or endorsed by the U.S. Environmental Protection Agency.** It is named for
 AERMOD so that people looking for that model can find it, and it will be renamed if EPA asks.
 
-**Status: AERMOD's side works; the Python BMI class is next.** [docs/feasibility.md](docs/feasibility.md) reads
-AERMOD 26135's source and finds a faithful wrapper possible, with conditions. What exists today:
+**Status: alpha, not yet released.** [docs/feasibility.md](docs/feasibility.md) reads AERMOD 26135's source and
+finds a faithful wrapper possible, with conditions. What exists today:
 
-- the exchange mode ([docs/exchange.md](docs/exchange.md)): a patch to EPA's source (`patches/26135/`) and a Fortran
-  module (`fortran/`) that pause AERMOD every hour, take the next hour's emissions and give back the hour's values at
-  every receptor;
-- a script that builds AERMOD from EPA's source at a pinned checksum, stock or with the exchange mode
-  (`tools/build_aermod.sh`);
+- `AermodBmi`, a BMI 2.0 model in Python with hours as its time unit (below);
+- the exchange mode it runs on ([docs/exchange.md](docs/exchange.md)): a patch to EPA's source (`patches/26135/`)
+  and a Fortran module (`fortran/`) that pause AERMOD every hour, take the next hour's emissions and give back the
+  hour's values at every receptor;
+- `aermod-bmi build`, which builds AERMOD from EPA's source at a pinned checksum with the exchange mode
+  (`tools/build_aermod.sh` in a source checkout, which also builds stock AERMOD);
 - scripts that run EPA's test cases and compare them with EPA's reference files (`tools/run_epa_cases.sh`,
   `tools/compare_epa_cases.py`), and one that checks the exchange mode against stock AERMOD
   (`tools/check_exchange.py`);
-- CI that builds both on Linux, macOS and Windows and checks them on two of EPA's test cases.
+- CI that builds both on Linux, macOS and Windows and checks them, and the Python package, on two of EPA's test
+  cases.
 
 On macOS 14 (Apple silicon) with gfortran 16, all 61 of EPA's test cases run; 164 of 205 reference files are
 identical and the rest are within 0.2% of each file's peak value ([COMPATIBILITY.md](COMPATIBILITY.md)).
@@ -50,7 +52,7 @@ The same design as [swatplus-bmi](https://github.com/northlinehydrology/swatplus
   averages, so they are its own 1-hour values to the bit.
 - **The connection (done).** Text commands over AERMOD's standard input and output, arrays as raw 8-byte reals.
   One AERMOD per process. Branching by `fork` is next.
-- **Python's side (next).** `AermodBmi`, a BMI 2.0 model with hours as its time unit.
+- **Python's side (done).** `AermodBmi`, a BMI 2.0 model with hours as its time unit.
 - **Inputs:** each source's emission rate, and each stack's exit temperature and velocity, so plume rise follows
   load. Background ozone and NOx for the NO2 options are planned.
 - **Outputs:** hourly concentration (µg/m³) and dry and wet deposition (g/m² over the hour) by receptor and source
@@ -64,9 +66,53 @@ Two limits come from AERMOD itself (details in the feasibility note):
   own pollutant at an assumed conversion fraction.
 - Gas deposition is a non-default option that needs AERMOD's `ALPHA` flag.
 
+## Use from Python
+
+```bash
+pip install git+https://github.com/northlinehydrology/aermod-bmi   # not yet on PyPI
+aermod-bmi build        # downloads EPA's source, checks it, patches it and builds AERMOD (needs gfortran, gcc, git)
+```
+
+```python
+import numpy as np
+from aermod_bmi import AermodBmi
+
+m = AermodBmi()
+m.initialize("case/inputs/plant.inp")         # an AERMOD input file, or a TOML config (AermodBmi.initialize)
+conc = "air_pollutant__mass_concentration:ALL"
+q = "source_pollutant__emission_rate"
+while m.get_current_time() < m.get_end_time():
+    m.set_value_at_indices(q, [0], [250.0])   # g/s from the first source, for the next hour only
+    m.update()
+    hour = m.get_value(conc, np.empty(m.get_grid_size(0)))    # ug/m3 at every receptor
+m.finalize()                                  # AERMOD writes its tables and output files
+```
+
+Two grids of points in AERMOD's coordinates (m): the receptors (grid 0) and the sources (grid 1).
+
+| Variable | Grid | Units | |
+|---|---|---|---|
+| `air_pollutant__mass_concentration:<group>` | receptors | AERMOD's (µg/m³ by default) | the hour's value, one variable per source group |
+| `land_surface_pollutant__deposition_mass_per_area:<group>` | receptors | AERMOD's (g/m² over the hour by default) | total deposition, with `DEPOS` |
+| `land_surface_pollutant__dry_deposition_mass_per_area:<group>`, `..._wet_...` | receptors | as above | with `DDEP`, `WDEP` |
+| `land_surface__elevation`, `receptor__hill_height_scale`, `receptor__flagpole_height` | receptors | m | |
+| `source_pollutant__emission_rate` | sources | g/s (g/s/m² for area sources) | input and output |
+| `source_flue_gas__exit_temperature` | sources | K | input and output; `POINT` sources only |
+| `source_flue_gas__exit_speed` | sources | m/s | input and output; `POINT` sources only |
+
+Values read after an update are AERMOD's own for the hour just done, to the bit. A value set applies to the next
+hour only, as a line of AERMOD's hourly emissions file would; NaN leaves a source to AERMOD. Time 0 is before the
+surface file's first record, and the run has one step per record up to `STARTEND`'s end: AERMOD reads, and the
+model steps through, records before a `STARTEND` start too, with zero values. Runs with `MAXDCONT` or `TTRM2`, and
+event runs, can't be stepped (docs/exchange.md). `get_value_ptr` is declined: the values live in the AERMOD
+process.
+
+Beyond BMI: `date` (the last hour, YYYYMMDDHH), `calm`, `missing`, `source_names`, `source_types`, `groups`,
+`output_types`, `hourly_values()` (every type, group and receptor at once) and `get_grid_object_names(1)`.
+
 ## Build AERMOD
 
-Needs gfortran, gcc, git and curl.
+In a source checkout, without the package. Needs gfortran, gcc, git, curl and unzip.
 
 ```bash
 tools/build_aermod.sh                 # downloads EPA's source, checks it, builds build/stock/aermod
@@ -74,6 +120,7 @@ tools/build_aermod.sh --exchange      # the same with the exchange mode: build/e
 tools/run_epa_cases.sh build/stock/aermod tests/epa build/epa
 python3 -I tools/compare_epa_cases.py tests/epa/reference build/epa build/epa/compare.tsv --fail-above 0.002
 python3 -I tools/check_exchange.py build/stock/aermod build/exchange/aermod tests/epa build/check_exchange
+uv run pytest                         # the package's tests, against both builds
 ```
 
 EPA's full test suite (489 MB) is at

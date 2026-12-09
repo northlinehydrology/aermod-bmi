@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `AermodBmi`, AERMOD as a BMI 2.0 model in Python (package `aermod-bmi`): one step per hour of meteorology, the
+  hour's concentration and deposition at every receptor by source group, and each source's emission rate and each
+  stack's exit temperature and velocity as inputs for the next hour. Stepped through it, AERMOD writes output
+  identical to stock AERMOD's on EPA's 46 steppable test cases.
+- `aermod-bmi build` builds AERMOD with the exchange mode from the package's own copy of the patch and build script
+  (`AERMOD_BMI_HOME`); `tools/build_aermod.sh` takes `AERMOD_BMI_VENDOR` for where EPA's source goes.
 - Exchange mode for AERMOD 26135 (docs/exchange.md): a patch (`patches/26135/0001-exchange-mode.patch`) and a
   Fortran module (`fortran/aermod_exchange.f90`, C helpers in `fortran/exchange_io.c`). Started with `--exchange`,
   AERMOD pauses every hour, takes the next hour's emission rate, exit temperature and exit velocity by source, and
