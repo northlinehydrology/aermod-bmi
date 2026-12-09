@@ -6,8 +6,9 @@
 
 The patch, the exchange module and the build script ship inside the package; the build goes to a folder of your own
 (``AERMOD_BMI_HOME``, or by default ``~/Library/Application Support/aermod-bmi`` on macOS, ``%LOCALAPPDATA%``
-on Windows and ``~/.local/share/aermod-bmi`` elsewhere). Needs bash, curl, unzip, git, gcc and gfortran; on Windows,
-an MSYS2 or Git bash with gfortran and gcc on the PATH.
+on Windows and ``~/.local/share/aermod-bmi`` elsewhere). Needs bash, curl, git, gcc and gfortran, and unzip or
+Python's zipfile (the interpreter it runs in) to unpack EPA's zip; on Windows, an MSYS2 or Git bash with gfortran and
+gcc on the PATH.
 """
 
 from __future__ import annotations
@@ -66,13 +67,13 @@ def bash() -> str:
 
 def build(stock: bool = False) -> Path:
     """Build AERMOD with the exchange mode (and the stock build, if asked); returns the exchange executable."""
-    for tool in ("curl", "unzip", "git", "gcc", "gfortran"):
+    for tool in ("curl", "git", "gcc", "gfortran"):
         if shutil.which(tool) is None:
-            raise FileNotFoundError(f"{tool} not found: aermod-bmi build needs bash, curl, unzip, git, gcc and "
-                                    "gfortran")
+            raise FileNotFoundError(f"{tool} not found: aermod-bmi build needs bash, curl, git, gcc and gfortran")
     out = home()
     fwd = lambda p: Path(p).as_posix()   # noqa: E731  (bash takes D:/a/b on Windows, not D:\\a\\b)
-    env = dict(os.environ, AERMOD_BMI_VENDOR=fwd(out / "vendor"))
+    # Python unpacks EPA's zip where there is no unzip
+    env = dict(os.environ, AERMOD_BMI_VENDOR=fwd(out / "vendor"), AERMOD_BMI_PYTHON=fwd(sys.executable))
     script = fwd(assets() / "tools" / "build_aermod.sh")
     subprocess.run([bash(), script, "--exchange", fwd(out / "exchange")], env=env, check=True)
     if stock:

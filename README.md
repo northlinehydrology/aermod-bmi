@@ -75,7 +75,7 @@ Two limits come from AERMOD itself (details in the feasibility note):
 ```bash
 pip install aermod-bmi  # or: uv add aermod-bmi
 aermod-bmi build        # downloads EPA's source, checks it, patches it and builds AERMOD
-                        # (needs bash, curl, unzip, git, gcc and gfortran)
+                        # (needs bash, curl, git, gcc and gfortran)
 ```
 
 ```python
@@ -141,7 +141,8 @@ Beyond BMI: `date` (the last hour, YYYYMMDDHH), `calm`, `missing`, `source_names
 
 ## Build AERMOD
 
-In a source checkout, without the package. Needs gfortran, gcc, git, curl and unzip.
+In a source checkout, without the package. Needs gfortran, gcc, git, curl, and unzip or Python (whichever is
+there unpacks EPA's zip).
 
 ```bash
 tools/build_aermod.sh                 # downloads EPA's source, checks it, builds build/stock/aermod

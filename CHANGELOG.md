@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The build no longer needs `unzip`: without it, Python's `zipfile` unpacks EPA's zip (`aermod-bmi build` passes its
+  own interpreter). Some Windows runner images have no `unzip`, and Git bash's `tar` can't read a zip.
 - Background ozone and NOx as inputs for the NO2 options: `atmosphere_ozone__background_concentration` (OLM, PVMRM,
   TTRM, GRSM with an hourly `OZONEFIL`) and `atmosphere_nitrogen~oxides__background_concentration` (GRSM with an
   hourly `NOX_FILE`), one value per sector on grids 2 and 3, in the file's units. A value set stands in for the

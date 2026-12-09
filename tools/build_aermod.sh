@@ -43,7 +43,21 @@ if [ "$got" != "$SHA256" ]; then
 fi
 mkdir -p "$vendor/aermod_$VERSION"
 chmod -R u+w "$vendor/aermod_$VERSION"   # EPA's zip unpacks read-only
-(cd "$vendor/aermod_$VERSION" && unzip -q -o "$dl/aermod_source.zip")
+# unzip where there is one; otherwise Python's zipfile (some Windows images have no unzip, and Git bash's tar is
+# GNU tar, which can't read a zip). AERMOD_BMI_PYTHON is the interpreter aermod-bmi build runs in.
+if command -v unzip >/dev/null 2>&1; then
+  (cd "$vendor/aermod_$VERSION" && unzip -q -o "$dl/aermod_source.zip")
+else
+  py=
+  for cand in "${AERMOD_BMI_PYTHON:-}" python3 python; do
+    if [ -n "$cand" ] && "$cand" -c "import zipfile" >/dev/null 2>&1; then py=$cand; break; fi
+  done
+  if [ -z "$py" ]; then
+    echo "neither unzip nor Python found to unpack aermod_source.zip" >&2
+    exit 1
+  fi
+  "$py" -m zipfile -e "$dl/aermod_source.zip" "$vendor/aermod_$VERSION"
+fi
 chmod -R u+w "$vendor/aermod_$VERSION"
 
 cd "$out"
