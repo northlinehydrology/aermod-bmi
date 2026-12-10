@@ -160,7 +160,7 @@ from aermod_bmi.aermet import Site, Surface, UpperAir, write_inputs, run_aermet,
 # (Pa), precipitation (mm), cloud_cover (0-1); optional downward_shortwave (W/m2), mixing_height (m)
 site = Site(latitude=42.17, longitude=-83.78, elevation=240.0, utc_offset=-5)   # 10 m wind, 2 m temperature
 surface = Surface.from_land_use({"cultivated": 0.6, "deciduous_forest": 0.25, "urban": 0.15})  # or from_aersurface
-sounding = UpperAir("USM00072632-data.txt", "IGRA", "USM00072632", 42.70, -83.47, 329.0)   # or a mixing_height column
+sounding = UpperAir("USM00072632-data.txt", "IGRA", "USM00072632", 42.6989, -83.4714, 330.2)   # or a mixing_height column
 result = run_aermet(write_inputs(weather, site, surface, "met", upper_air=sounding))
 result.sfc, result.pfl                        # AERMOD's ME SURFFILE and PROFFILE
 ```
