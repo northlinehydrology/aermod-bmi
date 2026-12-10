@@ -210,7 +210,11 @@ class Surface:
 class UpperAir:
     """A radiosonde record for AERMET's UPPERAIR pathway: ``fmt`` is IGRA (NCEI's IGRA 2 station file), 6201FB,
     FSL or EXTRACT, as AERMET's UPPERAIR DATA keyword takes it; times in the file are UTC. ``elevation`` is the
-    station's, in m (AERMET's UPPERAIR LOCATION needs it)."""
+    station's, in m (AERMET's UPPERAIR LOCATION needs it).
+
+    For IGRA, ``id`` may be IGRA 2's own 11-character ID (``USM00072632``): AERMET keeps 8 characters of the ID it
+    is given and compares them, as text, with the 8 after IGRA's country and network letters (``00072632``), so
+    the writer passes those (``location_id``)."""
 
     path: str | os.PathLike
     fmt: str
@@ -218,6 +222,13 @@ class UpperAir:
     latitude: float
     longitude: float
     elevation: float
+
+    @property
+    def location_id(self) -> str:
+        """The ID written on AERMET's UPPERAIR LOCATION."""
+        if self.fmt.upper() == "IGRA" and len(self.id) == 11 and self.id[:3].isalpha() and self.id[3:].isdigit():
+            return self.id[3:]
+        return self.id
 
 
 @dataclass
@@ -417,7 +428,7 @@ def write_inputs(weather, site: Site, surface: Surface, folder, *, upper_air: Up
         lines += ["UPPERAIR",
                   f"   DATA       {_path(upper_air.path)} {upper_air.fmt}",
                   f"   XDATES     {first} TO {last}",
-                  (f"   LOCATION   {upper_air.id} {_lat(upper_air.latitude)} {_lon(upper_air.longitude)} "
+                  (f"   LOCATION   {upper_air.location_id} {_lat(upper_air.latitude)} {_lon(upper_air.longitude)} "
                    f"{-int(site.utc_offset)} {upper_air.elevation:g}")]
     heights = [site.temperature_height, site.wind_height] if two else [site.wind_height]
     lines += ["ONSITE",

@@ -22,6 +22,7 @@ from aermod_bmi.aermet import (LAND_USE_ALBEDO, LAND_USE_BOWEN, LAND_USE_ROUGHNE
 
 ROOT = Path(__file__).resolve().parents[1]
 EX01 = ROOT / "tests" / "aermet" / "ex01"
+IGRA = ROOT / "tests" / "aermet" / "igra" / "USM00072632-2026-07.txt"
 EPA = ROOT / "tests" / "epa"
 SIGMA = 5.670374419e-8
 
@@ -78,7 +79,7 @@ def test_hour_beginning_times(tmp_path):
                                                                           ["2020", "1", "1", "2"]]
     control = a.control.read_text()
     assert "UPPERAIR\n   DATA       ua.txt IGRA\n   XDATES     2020/01/01 TO 2020/01/01\n" in control
-    assert "LOCATION   USM00072632 42.700N 83.470W 5 329" in control
+    assert "LOCATION   00072632 42.700N 83.470W 5 329" in control   # the 8 characters AERMET compares
     assert "METPREP\n   XDATES     2020/01/01 TO 2020/01/01\n   METHOD" in control   # no METPREP LOCATION
 
 
@@ -268,6 +269,37 @@ def test_aermod_same_concentrations(ex01, stock_exe, tmp_path):
         post[name] = [ln for ln in (d / "AERTEST_01H.PST").read_text().splitlines() if not ln.startswith("*")]
     assert len(post["nws"]) == 240 * 144
     assert post["onsite"] == post["nws"]
+
+
+def test_igra_sounding(tmp_path, aermet_exe):
+    """A real IGRA 2 file (Detroit/White Lake, MI, 30 June-7 July 2026; tests/aermet/igra): AERMET reads every
+    sounding under the station's ID, takes each day's 12 UTC (07 LST) sounding, and computes convective mixing
+    heights from the table's heat flux, with the lapse rate above them from the sounding."""
+    t = hours("2026-07-01T06", 5 * 24)
+    lst_hour = (np.arange(len(t)) % 24) + 1
+    w = table(t, air_temperature=293.0 + 6 * np.sin((lst_hour - 9) / 24 * 2 * np.pi),
+              wind_direction=np.full(len(t), 220.0),
+              surface_air_pressure=np.full(len(t), 97500.0), cloud_cover=np.full(len(t), 0.2),
+              downward_shortwave=np.maximum(0.0, 850 * np.sin((lst_hour - 6.5) / 13 * np.pi)))
+    sounding = UpperAir(IGRA.resolve(), "IGRA", "USM00072632", 42.6989, -83.4714, 330.2)
+    result = run_aermet(write_inputs(w, SITE, Surface.from_land_use({"cultivated": 0.7, "urban": 0.3}), tmp_path,
+                                     upper_air=sounding), exe=aermet_exe)
+    assert result.errors == []
+    assert not [m for m in result.warnings if " W30 " in m]   # station ID matched on every sounding
+    msg = result.messages.read_text()
+    assert "NUMBER OF UNIQUE VALID SOUNDINGS:     9" in msg
+    for day in range(1, 6):
+        assert f"SOUNDING FOR DATE: 2026070{day} IS 2026070{day} HR 07" in msg
+    assert "NO SOUNDING AVAILABLE" not in msg and "NO CONVECTIVE PARAMETERS" not in msg
+    sfc = read_sfc(result.sfc)
+    assert len(sfc["hour"]) == 120
+    for day in range(1, 6):
+        conv = (sfc["day"] == day) & (sfc["sensible_heat_flux"] > 0)
+        zic = sfc["convective_mixing_height"][conv]
+        assert conv.sum() >= 10 and np.all(zic > 0)
+        assert np.all(np.diff(zic) >= 0)   # the convective layer grows through the day
+    lapse = sfc["lapse_rate_above_cbl"][sfc["sensible_heat_flux"] > 0]
+    assert np.all(lapse >= 0.005) and np.any(lapse > 0.005)   # from the sounding, not AERMET's no-sounding 0.005
 
 
 def test_mixing_heights_and_precipitation(tmp_path, aermet_exe):
