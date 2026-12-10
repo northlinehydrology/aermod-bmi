@@ -10,8 +10,11 @@
 # to the next hour only; hourly emissions set through the exchange give the same results as the same numbers in an
 # hourly emissions file; and the protocol answers as documented (tools/check_exchange.py).
 #
-# Python: the package's tests (tests/) against both builds, and `aermod-bmi build` from the package's own copy of
-# the build files.
+# AERMET: stock AERMET from EPA's source, for aermod_bmi.aermet's tests (EPA's AERMET case EX01, and the same hours
+# through the ONSITE path).
+#
+# Python: the package's tests (tests/) against both builds and AERMET, and `aermod-bmi build` from the package's own
+# copy of the build files.
 
 name: test
 
@@ -50,6 +53,8 @@ jobs:
         run: tools/build_aermod.sh build/stock
       - name: Build AERMOD with the exchange mode
         run: tools/build_aermod.sh --exchange build/exchange
+      - name: Build AERMET from EPA's source
+        run: tools/build_aermet.sh build/aermet
       - name: Run EPA's small test cases
         run: |
           tools/run_epa_cases.sh build/stock/aermod tests/epa build/epa
