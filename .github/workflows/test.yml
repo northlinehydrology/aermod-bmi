@@ -10,8 +10,9 @@
 # to the next hour only; hourly emissions set through the exchange give the same results as the same numbers in an
 # hourly emissions file; and the protocol answers as documented (tools/check_exchange.py).
 #
-# Python: the package's tests (tests/) against both builds, and `aermod-bmi build` from the package's own copy of
-# the build files.
+# Python: the package's tests (tests/) against both builds, CSDMS's BMI conformance tests (bmi-tester, every stage,
+# on each EPA case; tools/bmi_conformance.py), and `aermod-bmi build` from the package's own copy of the build files.
+# The nightly run of these jobs is in nightly.yml.
 
 name: test
 
@@ -19,6 +20,7 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  workflow_call:                  # nightly.yml runs these again each night
 
 defaults:
   run:
@@ -68,6 +70,8 @@ jobs:
         env:
           AERMOD_BMI_REQUIRE: "1"
         run: uv run pytest -q
+      - name: CSDMS's BMI conformance tests (bmi-tester), every stage, on each EPA case
+        run: for c in aertest testgas olm pvmrm grsm; do uv run python tools/bmi_conformance.py "$c"; done
       - name: aermod-bmi build
         env:
           AERMOD_BMI_HOME: ${{ runner.temp }}/aermod-bmi-home

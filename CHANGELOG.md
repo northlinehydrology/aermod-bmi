@@ -11,6 +11,8 @@
   source, with the exit temperature and speed.
 - Background NOx's units are the hourly file's alone (`ppb`), without `(as NO2)`, so they parse as UDUNITS; the
   values are as NO2, as before (README).
+- CSDMS's BMI conformance tests (bmi-tester, every stage, with its unit checks) on each of EPA's five small cases, in
+  CI on Linux, macOS and Windows and each night (`tools/bmi_conformance.py`).
 - The build no longer needs `unzip`: without it, Python's `zipfile` unpacks EPA's zip (`aermod-bmi build` passes its
   own interpreter). Some Windows runner images have no `unzip`, and Git bash's `tar` can't read a zip.
 - Background ozone and NOx as inputs for the NO2 options: `atmosphere_ozone__background_concentration` (OLM, PVMRM,

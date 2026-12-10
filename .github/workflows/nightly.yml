@@ -1,0 +1,39 @@
+# Each night, what a push can't show: whether the world has changed under the package.
+#
+# locked: test.yml again, every job of it, on uv.lock's dependencies with no push, so a change in GitHub's runners or
+#   compilers shows up.
+# bmi-tester: CSDMS's BMI conformance tests from the newest commit on bmi-tester's main, past the one pyproject.toml
+#   pins, as an early warning of a change in what the tests ask. Not pinned; a failure here doesn't fail the run.
+
+name: nightly
+
+on:
+  schedule:
+    - cron: "29 7 * * *"          # 07:29 UTC
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  locked:
+    uses: ./.github/workflows/test.yml
+
+  bmi-tester:
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    name: bmi-tester main, past the pin
+    steps:
+      - uses: actions/checkout@v4
+      - name: gfortran
+        run: sudo apt-get update -q && sudo apt-get install -y -q gfortran && gfortran --version | head -1
+      - name: Build AERMOD with the exchange mode
+        run: tools/build_aermod.sh --exchange build/exchange
+      - uses: astral-sh/setup-uv@v5
+      - name: The newest bmi-tester on CSDMS's main
+        run: |
+          uv sync --locked
+          uv pip install --upgrade "bmi-tester[units] @ git+https://github.com/csdms/bmi-tester"
+          uv run --no-sync python -c "import bmi_tester; print('bmi-tester', bmi_tester.__version__)"
+      - run: for c in aertest testgas olm pvmrm grsm; do uv run --no-sync python tools/bmi_conformance.py "$c"; done

@@ -24,8 +24,9 @@ finds a faithful wrapper possible, with conditions. What it has:
   `tools/compare_epa_cases.py`), and one that checks the exchange mode against stock AERMOD
   (`tools/check_exchange.py`);
 - CI that builds both on Linux, macOS and Windows and checks them, and the Python package, on two of EPA's test
-  cases; before a release, the wheel is installed alone on each, builds its own AERMOD and runs the whole suite
-  (`tools/check_wheel.py`).
+  cases; runs CSDMS's BMI conformance tests (bmi-tester, every stage, with its unit checks) on five, on every push
+  and each night (`tools/bmi_conformance.py`); and before a release installs the wheel alone on each, builds its own
+  AERMOD and runs the whole suite (`tools/check_wheel.py`).
 
 On macOS 14 (Apple silicon) with gfortran 16, all 61 of EPA's test cases run; 164 of 205 reference files are
 identical and the rest are within 0.2% of each file's peak value ([COMPATIBILITY.md](COMPATIBILITY.md)).
@@ -156,6 +157,7 @@ tools/run_epa_cases.sh build/stock/aermod tests/epa build/epa
 python3 -I tools/compare_epa_cases.py tests/epa/reference build/epa build/epa/compare.tsv --fail-above 0.002
 python3 -I tools/check_exchange.py build/stock/aermod build/exchange/aermod tests/epa build/check_exchange
 uv run pytest                         # the package's tests, against both builds
+uv run python tools/bmi_conformance.py grsm   # CSDMS's BMI tests on one of EPA's cases (aertest, testgas, olm, pvmrm)
 ```
 
 EPA's full test suite (489 MB) is at
