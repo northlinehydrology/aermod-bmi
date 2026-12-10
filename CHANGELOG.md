@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- AERMOD's meteorology from a study's own hourly weather (`aermod_bmi.aermet`, docs/aermet.md): `write_inputs` turns
+  an hourly table (UTC, SI units: temperature, wind or its components, relative or specific humidity, pressure,
+  precipitation, cloud cover, and optionally shortwave and mixing height) and a site into AERMET's ONSITE inputs in
+  local standard time; `run_aermet` runs stock AERMET 26135; `read_sfc` and `read_pfl` read its files. Upper air from
+  a sounding (IGRA or AERMET's other formats), mixing heights, or both. Surface characteristics from AERSURFACE's
+  file, given values, or land use fractions with the AERMET user guide's tables. `cloud_cover_from_longwave` for a
+  record without cloud cover (AORC). EPA's AERMET test case EX01 put through it gives the NWS run's surface file on
+  all 240 hours, and AERMOD identical concentrations (tests/test_aermet.py).
+- `tools/build_aermet.sh` and `aermod-bmi build --aermet` build stock AERMET 26135 from EPA's source at a pinned
+  checksum.
 - The build no longer needs `unzip`: without it, Python's `zipfile` unpacks EPA's zip (`aermod-bmi build` passes its
   own interpreter). Some Windows runner images have no `unzip`, and Git bash's `tar` can't read a zip.
 - Background ozone and NOx as inputs for the NO2 options: `atmosphere_ozone__background_concentration` (OLM, PVMRM,
