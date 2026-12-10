@@ -2,6 +2,7 @@
 
     aermod-bmi build            # download EPA's AERMOD 26135 source, check it, patch it, build the exchange executable
     aermod-bmi build --stock    # also the unpatched build, for comparisons
+    aermod-bmi build --aermet   # also stock AERMET 26135, to make AERMOD's meteorology (aermod_bmi.aermet)
     aermod-bmi where            # where the exchange executable is
 
 The patch, the exchange module and the build script ship inside the package; the build goes to a folder of your own
@@ -65,8 +66,9 @@ def bash() -> str:
                             "or set AERMOD_BMI_BASH to its bash.exe")
 
 
-def build(stock: bool = False) -> Path:
-    """Build AERMOD with the exchange mode (and the stock build, if asked); returns the exchange executable."""
+def build(stock: bool = False, aermet: bool = False) -> Path:
+    """Build AERMOD with the exchange mode (and the stock build and AERMET, if asked); returns the exchange
+    executable."""
     for tool in ("curl", "git", "gcc", "gfortran"):
         if shutil.which(tool) is None:
             raise FileNotFoundError(f"{tool} not found: aermod-bmi build needs bash, curl, git, gcc and gfortran")
@@ -78,6 +80,9 @@ def build(stock: bool = False) -> Path:
     subprocess.run([bash(), script, "--exchange", fwd(out / "exchange")], env=env, check=True)
     if stock:
         subprocess.run([bash(), script, fwd(out / "stock")], env=env, check=True)
+    if aermet:
+        met = fwd(assets() / "tools" / "build_aermet.sh")
+        subprocess.run([bash(), met, fwd(out / "aermet")], env=env, check=True)
     return out / "exchange" / f"aermod{EXE}"
 
 
@@ -86,10 +91,11 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build", help=f"download, check, patch and build AERMOD {VERSION}")
     b.add_argument("--stock", action="store_true", help="also build unpatched AERMOD")
+    b.add_argument("--aermet", action="store_true", help="also build AERMET, for aermod_bmi.aermet")
     sub.add_parser("where", help="print where the exchange executable is")
     a = ap.parse_args(argv)
     if a.cmd == "build":
-        print(f"AERMOD with the exchange mode: {build(a.stock)}")
+        print(f"AERMOD with the exchange mode: {build(a.stock, a.aermet)}")
     else:
         from .bmi import find_executable
         try:

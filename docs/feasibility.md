@@ -103,6 +103,9 @@ day without one gets no convective calculations, and AERMOD computes nothing for
 Either is a declared added source in the one weather record. Whether AORC's winds are good enough
 for dispersion (calms, stable night hours) is a separate check, against a nearby ASOS station.
 
+Built Dec 10, 2026 as `aermod_bmi.aermet` (docs/aermet.md): ONSITE rather than PROG, both upper-air
+options, and a check against an NWS-station run.
+
 ## Stops and errors
 
 Errors mostly set `FATAL` or `RUNERR` and fall through to the end of the run, which maps onto BMI

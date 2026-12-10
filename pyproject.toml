@@ -43,6 +43,7 @@ packages = ["src/aermod_bmi"]
 "patches" = "aermod_bmi/_assets/patches"
 "fortran" = "aermod_bmi/_assets/fortran"
 "tools/build_aermod.sh" = "aermod_bmi/_assets/tools/build_aermod.sh"
+"tools/build_aermet.sh" = "aermod_bmi/_assets/tools/build_aermet.sh"
 
 [tool.hatch.build.targets.sdist]
 include = ["src", "patches", "fortran", "tools", "tests", "docs", "README.md", "COMPATIBILITY.md", "CHANGELOG.md",

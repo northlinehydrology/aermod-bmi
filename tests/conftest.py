@@ -1,7 +1,8 @@
 """Fixtures: AERMOD builds and fresh copies of EPA's small test cases (tests/epa).
 
 The exchange build is found as the package finds it (AERMOD_EXCHANGE, build/exchange/, or ``aermod-bmi build``'s
-folder); the stock build from AERMOD_STOCK or build/stock/. Tests that need one are skipped without it, or fail
+folder); the stock build from AERMOD_STOCK or build/stock/; AERMET as aermod_bmi.aermet finds it (AERMET,
+build/aermet/, or ``aermod-bmi build --aermet``'s folder). Tests that need one are skipped without it, or fail
 with AERMOD_BMI_REQUIRE=1 (as in CI, so a build that went missing can't pass unseen).
 """
 
@@ -48,6 +49,18 @@ def stock_exe() -> Path:
     exe = Path(os.environ.get("AERMOD_STOCK", ROOT / "build" / "stock" / f"aermod{EXE}"))
     if not exe.exists():
         _missing(f"no stock AERMOD at {exe} (tools/build_aermod.sh, or set AERMOD_STOCK)")
+    return exe
+
+
+@pytest.fixture(scope="session")
+def aermet_exe() -> Path:
+    from aermod_bmi.aermet import find_aermet
+    try:
+        exe = find_aermet()
+    except FileNotFoundError as e:
+        _missing(str(e))
+    if not exe.exists():
+        _missing(f"no AERMET at {exe} (tools/build_aermet.sh, or set AERMET)")
     return exe
 
 
