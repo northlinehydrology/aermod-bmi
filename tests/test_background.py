@@ -65,7 +65,7 @@ def test_values_set_stand_in_for_the_files(exchange_exe, stock_exe, tmp_path, na
     assert m.get_grid_type(GRID_OZONE) == "vector" and m.get_grid_rank(GRID_OZONE) == 1
     assert m.get_grid_object_names(GRID_OZONE) == ["SECT1"]
     if name == "grsm":
-        assert m.get_var_units(NOX) == "ppb (as NO2)" and m.get_grid_size(GRID_NOX) == 1
+        assert m.get_var_units(NOX) == "ppb" and m.get_grid_size(GRID_NOX) == 1
     else:
         assert NOX not in m.get_input_var_names()
     assert m.get_end_time() == HOURS

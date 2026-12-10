@@ -93,9 +93,12 @@ while m.get_current_time() < m.get_end_time():
 m.finalize()                                  # AERMOD writes its tables and output files
 ```
 
-Two grids of points in AERMOD's coordinates (m): the receptors (grid 0) and the sources (grid 1). Runs that read
-hourly background ozone or NOx files for the NO2 options also have a grid of their sectors (`vector`, one node per
-sector): ozone is grid 2, NOx grid 3.
+Grids of points in AERMOD's coordinates (m): the receptors (grid 0), the sources (grid 1), and the sources whose
+emissions AERMOD takes as a rate (grid 4: point, volume and buoyant line sources), per unit area (grid 5: area,
+polygon, circular, open pit and `LINE` sources) and per unit length (grid 6: `RLINE`, `RLINEXT`), each when the run
+has sources of that kind, so that every emission variable has one unit. Runs that read hourly background ozone or NOx
+files for the NO2 options also have a grid of their sectors (`vector`, one node per sector): ozone is grid 2, NOx
+grid 3.
 
 | Variable | Grid | Units | |
 |---|---|---|---|
@@ -103,11 +106,13 @@ sector): ozone is grid 2, NOx grid 3.
 | `land_surface_pollutant__deposition_mass_per_area:<group>` | receptors | AERMOD's (g/m² over the hour by default) | total deposition, with `DEPOS` |
 | `land_surface_pollutant__dry_deposition_mass_per_area:<group>`, `..._wet_...` | receptors | as above | with `DDEP`, `WDEP` |
 | `land_surface__elevation`, `receptor__hill_height_scale`, `receptor__flagpole_height` | receptors | m | |
-| `source_pollutant__emission_rate` | sources | g/s (g/s/m² for area, open pit and `LINE` sources; g/s/m for `RLINE`) | input and output |
+| `source_pollutant__emission_rate` | rate sources (grid 4) | g s-1 | input and output |
+| `source_pollutant__emission_rate_per_area` | area sources (grid 5) | g s-1 m-2 | input and output |
+| `source_pollutant__emission_rate_per_length` | `RLINE` sources (grid 6) | g s-1 m-1 | input and output |
 | `source_flue_gas__exit_temperature` | sources | K | input and output; `POINT` sources only |
 | `source_flue_gas__exit_speed` | sources | m/s | input and output; `POINT` sources only |
 | `atmosphere_ozone__background_concentration` | ozone sectors (grid 2) | the hourly file's (ppb, ppm, ug m-3) | input and output; runs with an hourly ozone file for an NO2 option |
-| `atmosphere_nitrogen~oxides__background_concentration` | NOx sectors (grid 3) | the hourly file's, as NO2 | input and output; GRSM runs with an hourly NOx file |
+| `atmosphere_nitrogen~oxides__background_concentration` | NOx sectors (grid 3) | the hourly file's (as NO2) | input and output; GRSM runs with an hourly NOx file |
 
 Values read after an update are AERMOD's own for the hour just done, to the bit. A value set applies to the next
 hour only, as a line of AERMOD's hourly emissions file would; NaN leaves a source to AERMOD. Background ozone and
