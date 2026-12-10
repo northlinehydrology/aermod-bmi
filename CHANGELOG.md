@@ -9,7 +9,9 @@
   a sounding (IGRA or AERMET's other formats), mixing heights, or both. Surface characteristics from AERSURFACE's
   file, given values, or land use fractions with the AERMET user guide's tables. `cloud_cover_from_longwave` for a
   record without cloud cover (AORC). EPA's AERMET test case EX01 put through it gives the NWS run's surface file on
-  all 240 hours, and AERMOD identical concentrations (tests/test_aermet.py).
+  all 240 hours, and AERMOD identical concentrations (tests/test_aermet.py). A week of White Lake, MI's IGRA 2
+  record reads cleanly through it; for IGRA, `UpperAir` takes IGRA's own 11-character station ID and writes the 8
+  characters AERMET compares (`USM00072632` becomes `00072632`).
 - `tools/build_aermet.sh` and `aermod-bmi build --aermet` build stock AERMET 26135 from EPA's source at a pinned
   checksum.
 - The build no longer needs `unzip`: without it, Python's `zipfile` unpacks EPA's zip (`aermod-bmi build` passes its

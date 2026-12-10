@@ -70,7 +70,7 @@ heights, and AERMOD skips those hours (guide 3.7.7.7). The writer takes either, 
 | Convective height | AERMET's own: the study's heat flux, integrated from sunrise against the sounding's morning θ profile | the value given, capped at AERMET's convective maximum |
 | Stable (mechanical) height | AERMET's own, 2400 u*^1.5, smoothed | the value given, smoothed (`mod_pbl.f90`, `mech_ht`) |
 | Lapse rate above the CBL (`VPTG`) | from the sounding | 0.005 K/m fixed, unless a sounding is also given |
-| Added source | a radiosonde station (for the Saline, Detroit/White Lake, IGRA `USM00072632`, ~60 km) [check] | the record's mixing height, e.g. ERA5 boundary layer height |
+| Added source | a radiosonde station (for the Saline, Detroit/White Lake, MI, IGRA `USM00072632`, 42.699 N 83.471 W, 330 m, records 1994-2026 in IGRA's station list; ~60 km) | the record's mixing height, e.g. ERA5 boundary layer height |
 
 *Recommendation:* **IGRA soundings.** The convective heights then come from the study's own surface energy balance
 and AERMET's own physics, and the sounding adds only the morning stratification. ERA5's boundary layer height is a
@@ -118,6 +118,11 @@ average, wet) is set per year from precipitation against its 30-year normal, as 
   one has one, and a calm hour's wind is missing in it where the NWS one has 0 (AERMET's `winds`).
 - **AERMOD gives the same answer.** EPA's `aertest` source and receptors, run by stock AERMOD 26135 on each pair of
   files: identical hourly concentrations at all 144 receptors for all 240 hours.
+- **IGRA soundings.** A week of White Lake's IGRA 2 record (30 June-7 July 2026, `tests/aermet/igra`, cut from NCEI's
+  `USM00072632-data-beg2026.txt.zip`) read by AERMET's IGRA reader: every sounding matched to the station, each
+  day's 12 UTC sounding used, convective heights computed every convective hour and growing through the day, and
+  the lapse rate above them from the sounding. AERMET compares IGRA station IDs as 8 characters of text, so
+  IGRA's own `USM00072632` matches nothing and draws a warning on every sounding; the writer passes `00072632`.
 - **Mixing heights.** With `mixing_height` and no sounding, every convective hour's height is the value given and the
   lapse rate above it is AERMET's 0.005 K/m; precipitation comes through with AERMET's liquid and frozen codes.
 - **Units, hours and land use.** The data file's values and hours against hand-computed ones, through the UTC to
