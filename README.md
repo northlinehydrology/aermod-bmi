@@ -10,7 +10,7 @@ emissions in, concentrations and deposition out, with output identical to an unp
 **aermod-bmi is not affiliated with or endorsed by the U.S. Environmental Protection Agency.** It is named for
 AERMOD so that people looking for that model can find it, and it will be renamed if EPA asks.
 
-**Status:** 0.1.0, released 2026-12-09 ([PyPI](https://pypi.org/project/aermod-bmi/)), alpha: the interface may
+**Status:** 0.2.0, released 2026-12-11 ([PyPI](https://pypi.org/project/aermod-bmi/)), alpha: the interface may
 still change. It works with AERMOD 26135. [docs/feasibility.md](docs/feasibility.md) reads that version's source and
 finds a faithful wrapper possible, with conditions. What it has:
 

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.2.0 (2026-12-11)
+
+AERMOD's meteorology from a study's own weather, and background ozone and NOx as inputs. The exchange protocol is
+now 2: an AERMOD built by 0.1.0 is refused, so rebuild it with `aermod-bmi build`.
+
+- The release check builds AERMET too: `publish.yml` beside AERMOD, and `tools/check_wheel.py` through the installed
+  wheel's `aermod-bmi build --aermet`.
 - AERMOD's meteorology from a study's own hourly weather (`aermod_bmi.aermet`, docs/aermet.md): `write_inputs` turns
   an hourly table (UTC, SI units: temperature, wind or its components, relative or specific humidity, pressure,
   precipitation, cloud cover, and optionally shortwave and mixing height) and a site into AERMET's ONSITE inputs in
