@@ -2,16 +2,17 @@ name: publish
 # Push a tag v* (for example v0.1.0) to release:
 #
 # - build: on Linux, the tag must match the package version, pyproject.toml, CITATION.cff and a CHANGELOG.md heading;
-#   AERMOD is built from EPA's source, stock and with the exchange mode, and the tests run against both; the source
-#   and a pure wheel are built and checked with twine.
+#   AERMOD is built from EPA's source, stock and with the exchange mode, and stock AERMET, and the tests run against
+#   them; the source and a pure wheel are built and checked with twine.
 # - check: on Linux, macOS and Windows, the wheel is installed alone into a new environment, its own `aermod-bmi
-#   build` builds AERMOD, and the whole test suite runs against that (tools/check_wheel.py).
+#   build --aermet` builds AERMOD and AERMET, and the whole test suite runs against them (tools/check_wheel.py).
 # - pypi: both go to PyPI by trusted publishing (no stored token) from the environment pypi (project aermod-bmi,
 #   owner northlinehydrology, workflow publish.yml).
 # - github-release: the tag gets a GitHub release with its notes from that version's section of CHANGELOG.md, which
 #   Zenodo archives with a DOI.
 #
-# The wheel holds no AERMOD: users build it with `aermod-bmi build` (EPA's source, downloaded and checked).
+# The wheel holds no AERMOD or AERMET: users build them with `aermod-bmi build [--aermet]` (EPA's source, downloaded
+# and checked).
 on:
   push:
     tags: ["v*"]
@@ -40,6 +41,8 @@ jobs:
         run: |
           tools/build_aermod.sh build/stock
           tools/build_aermod.sh --exchange build/exchange
+      - name: Build AERMET from EPA's source
+        run: tools/build_aermet.sh build/aermet
       - name: Tests
         env:
           AERMOD_BMI_REQUIRE: "1"

@@ -1,6 +1,6 @@
 """Build the wheel and check it the way a user gets it: installed with nothing else into a new environment, away
-from the source checkout, AERMOD built by the installed package's own `aermod-bmi build`, and the whole test suite
-run against that.
+from the source checkout, AERMOD and AERMET built by the installed package's own `aermod-bmi build --aermet`, and
+the whole test suite run against them.
 
     uv run python tools/check_wheel.py --stock build/stock/aermod [--out dist]
 
@@ -51,12 +51,18 @@ def main(argv=None) -> int:
 
         env = dict(os.environ, AERMOD_BMI_HOME=str(tmp / "home"), AERMOD_BMI_REQUIRE="1", AERMOD_STOCK=str(stock))
         env.pop("AERMOD_EXCHANGE", None)
+        env.pop("AERMET", None)
         cli = bindir / ("aermod-bmi.exe" if sys.platform == "win32" else "aermod-bmi")
-        subprocess.run([str(cli), "build"], cwd=tmp, env=env, check=True)
+        subprocess.run([str(cli), "build", "--aermet"], cwd=tmp, env=env, check=True)
         exe = subprocess.run([str(cli), "where"], cwd=tmp, env=env, capture_output=True, text=True,
                              check=True).stdout.strip()
         if not Path(exe).is_relative_to(tmp / "home"):
             print(f"the tests would use {exe}, not the installed package's build", file=sys.stderr)
+            return 1
+        met = subprocess.run([str(py), "-c", "from aermod_bmi.aermet import find_aermet; print(find_aermet())"],
+                             cwd=tmp, env=env, capture_output=True, text=True, check=True).stdout.strip()
+        if not Path(met).is_relative_to(tmp / "home"):
+            print(f"the tests would use AERMET {met}, not the installed package's build", file=sys.stderr)
             return 1
 
         shutil.copytree(ROOT / "tests", tmp / "tests", ignore=shutil.ignore_patterns("__pycache__"))
@@ -68,7 +74,7 @@ def main(argv=None) -> int:
         if str(ROOT) in where:
             print(f"the tests imported the checkout, not the wheel: {where}", file=sys.stderr)
             return 1
-        print(f"the tests ran on the installed wheel ({where}) with AERMOD built by it ({exe})")
+        print(f"the tests ran on the installed wheel ({where}) with AERMOD ({exe}) and AERMET ({met}) built by it")
     print(wheel)
     return 0
 

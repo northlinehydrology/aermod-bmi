@@ -4,4 +4,4 @@ from .bmi import AermodBmi, find_executable
 from .exchange import ExchangeError
 
 __all__ = ["AermodBmi", "ExchangeError", "find_executable"]
-__version__ = "0.1.0"
+__version__ = "0.2.0"

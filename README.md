@@ -10,7 +10,7 @@ emissions in, concentrations and deposition out, with output identical to an unp
 **aermod-bmi is not affiliated with or endorsed by the U.S. Environmental Protection Agency.** It is named for
 AERMOD so that people looking for that model can find it, and it will be renamed if EPA asks.
 
-**Status:** 0.1.0, released 2026-12-09 ([PyPI](https://pypi.org/project/aermod-bmi/)), alpha: the interface may
+**Status:** 0.2.0, released 2026-12-11 ([PyPI](https://pypi.org/project/aermod-bmi/)), alpha: the interface may
 still change. It works with AERMOD 26135. [docs/feasibility.md](docs/feasibility.md) reads that version's source and
 finds a faithful wrapper possible, with conditions. What it has:
 
@@ -23,6 +23,8 @@ finds a faithful wrapper possible, with conditions. What it has:
 - scripts that run EPA's test cases and compare them with EPA's reference files (`tools/run_epa_cases.sh`,
   `tools/compare_epa_cases.py`), and one that checks the exchange mode against stock AERMOD
   (`tools/check_exchange.py`);
+- `aermod_bmi.aermet`, AERMOD's meteorology from a study's own hourly weather through stock AERMET
+  ([docs/aermet.md](docs/aermet.md)), and `tools/build_aermet.sh`;
 - CI that builds both on Linux, macOS and Windows and checks them, and the Python package, on two of EPA's test
   cases; runs CSDMS's BMI conformance tests (bmi-tester, every stage, with its unit checks) on five, on every push
   and each night (`tools/bmi_conformance.py`); and before a release installs the wheel alone on each, builds its own
@@ -62,8 +64,8 @@ The same design as [swatplus-bmi](https://github.com/northlinehydrology/swatplus
   hourly files' values.
 - **Outputs:** hourly concentration (µg/m³) and dry and wet deposition (g/m² over the hour) by receptor and source
   group.
-- **Weather:** AERMOD keeps reading AERMET's files. AERMET's onsite path can take a gridded weather record's wind,
-  temperature, humidity, pressure, radiation, precipitation and mixing height.
+- **Weather:** AERMOD keeps reading AERMET's files. `aermod_bmi.aermet` makes them from a study's own hourly
+  weather through stock AERMET (below).
 
 Two limits come from AERMOD itself (details in the feasibility note):
 
@@ -145,6 +147,34 @@ have written unbranched, file for file.
 Beyond BMI: `date` (the last hour, YYYYMMDDHH), `calm`, `missing`, `source_names`, `source_types`, `groups`,
 `output_types`, `hourly_values()` (every type, group and receptor at once) and `get_grid_object_names(1)`.
 
+## Meteorology from a study's own weather
+
+A coupled study runs every model on one weather record. `aermod_bmi.aermet` writes AERMET's ONSITE inputs from an
+hourly table of that record (temperature, wind, humidity, pressure, precipitation, cloud cover and, if there,
+shortwave radiation and mixing height), runs stock AERMET 26135 and reads the surface and profile files AERMOD takes.
+AERMET is EPA's, unchanged. Design, choices and checks: [docs/aermet.md](docs/aermet.md).
+
+```bash
+aermod-bmi build --aermet     # also builds AERMET from EPA's source at a pinned checksum
+```
+
+```python
+from aermod_bmi.aermet import Site, Surface, UpperAir, write_inputs, run_aermet, read_sfc
+
+# weather: a dict of arrays or a DataFrame: time (UTC, end of the hour), air_temperature (K), wind_speed (m/s) and
+# wind_direction (or eastward_wind, northward_wind), relative_humidity (%) or specific_humidity, surface_air_pressure
+# (Pa), precipitation (mm), cloud_cover (0-1); optional downward_shortwave (W/m2), mixing_height (m)
+site = Site(latitude=42.17, longitude=-83.78, elevation=240.0, utc_offset=-5)   # 10 m wind, 2 m temperature
+surface = Surface.from_land_use({"cultivated": 0.6, "deciduous_forest": 0.25, "urban": 0.15})  # or from_aersurface
+sounding = UpperAir("USM00072632-data.txt", "IGRA", "USM00072632", 42.6989, -83.4714, 330.2)   # or a mixing_height column
+result = run_aermet(write_inputs(weather, site, surface, "met", upper_air=sounding))
+result.sfc, result.pfl                        # AERMOD's ME SURFFILE and PROFFILE
+```
+
+Checked on EPA's AERMET test case EX01: its NWS observations, put through this path, give the NWS run's surface file
+hour by hour, and AERMOD gives identical concentrations from both. AORC has no cloud cover:
+`cloud_cover_from_longwave` estimates it from longwave radiation (with insolation, AERMET finds daytime cloud itself).
+
 ## Build AERMOD
 
 In a source checkout, without the package. Needs gfortran, gcc, git, curl, and unzip or Python (whichever is
@@ -174,7 +204,8 @@ writes AERMOD inputs, runs EPA's executable and reads its output, from Python; [
 and [aermod](https://github.com/dKvale/aermod) do similar work from R. They run AERMOD whole, which is what most
 dispersion studies need.
 
-Thanks to EPA's Air Quality Modeling Group for AERMOD, AERMET, their source and their test cases.
+Thanks to EPA's Air Quality Modeling Group for AERMOD, AERMET, their source and their test cases (`tests/epa` and
+`tests/aermet` hold a few of them).
 
 ## AI use
 
