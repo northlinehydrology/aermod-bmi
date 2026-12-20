@@ -50,7 +50,7 @@ def test_information(exchange_exe, tmp_path):
         assert CONC in m.get_output_var_names()
         assert {n: m.get_var_units(n) for n in (CONC, Q, TS, VS)} == {
             CONC: "ug m-3", Q: "g s-1", TS: "K", VS: "m s-1"}
-        assert (m.get_var_grid(CONC), m.get_var_grid(Q)) == (0, 1)
+        assert (m.get_var_grid(CONC), m.get_var_grid(Q), m.get_var_grid(TS)) == (0, 4, 1)
         assert (m.get_var_type(CONC), m.get_var_itemsize(CONC), m.get_var_location(CONC)) == ("float64", 8, "node")
         assert m.get_var_nbytes(CONC) == 8 * 144
         assert (m.get_grid_type(0), m.get_grid_rank(0), m.get_grid_size(0), m.get_grid_size(1)) == ("points", 2, 144, 1)
@@ -255,7 +255,8 @@ def test_run_dir_must_hold_the_input(exchange_exe, tmp_path):
 
 
 def test_mixed_source_types_and_no_op_updates(exchange_exe, tmp_path):
-    """A stack and an area source: the emission rate's units say which is which. update_until the current hour
+    """A stack and an area source: each emission unit is its own variable, on a grid of the sources of that kind,
+    so each variable has one unit; setting one leaves the other kind's sources alone. update_until the current hour
     does nothing."""
     work = make_case(tmp_path / "case")
     inp = work / "inputs" / "aertest.inp"
@@ -265,12 +266,23 @@ def test_mixed_source_types_and_no_op_updates(exchange_exe, tmp_path):
                               "   SRCPARAM  AREA1  0.001  2.0  50.0  50.0\n" + text[i:])
     m = start(exchange_exe, work, "aertest")
     try:
-        assert m.get_var_units(Q) == "g s-1 | g s-1 m-2 (by source type)"
+        qa = "source_pollutant__emission_rate_per_area"
+        assert (m.get_var_units(Q), m.get_var_units(qa)) == ("g s-1", "g s-1 m-2")
+        assert (m.get_var_grid(Q), m.get_var_grid(qa)) == (4, 5)
+        assert (m.get_grid_object_names(4), m.get_grid_object_names(5)) == (["STACK1"], ["AREA1"])
+        assert "source_pollutant__emission_rate_per_length" not in m.get_input_var_names()
+        x = np.empty(1)
+        assert m.get_grid_x(5, x)[0] == 100.0
         m.update_until(0)
         assert m.get_current_time() == 0
         m.update_until(3.0)
         m.update_until(3)
-        assert m.get_current_time() == 3 and value(m, Q).tolist() == [500.0, 0.001]
+        assert m.get_current_time() == 3 and value(m, Q).tolist() == [500.0] and value(m, qa).tolist() == [0.001]
+        m.set_value(qa, np.array([0.002]))                  # the area source only
+        m.update()
+        assert value(m, Q).tolist() == [500.0] and value(m, qa).tolist() == [0.002]
+        m.update()
+        assert value(m, qa).tolist() == [0.001]             # back to its own the hour after
     finally:
         m.finalize()
 

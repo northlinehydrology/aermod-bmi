@@ -26,8 +26,9 @@ finds a faithful wrapper possible, with conditions. What it has:
 - `aermod_bmi.aermet`, AERMOD's meteorology from a study's own hourly weather through stock AERMET
   ([docs/aermet.md](docs/aermet.md)), and `tools/build_aermet.sh`;
 - CI that builds both on Linux, macOS and Windows and checks them, and the Python package, on two of EPA's test
-  cases; before a release, the wheel is installed alone on each, builds its own AERMOD and runs the whole suite
-  (`tools/check_wheel.py`).
+  cases; runs CSDMS's BMI conformance tests (bmi-tester, every stage, with its unit checks) on five, on every push
+  and each night (`tools/bmi_conformance.py`); and before a release installs the wheel alone on each, builds its own
+  AERMOD and runs the whole suite (`tools/check_wheel.py`).
 
 On macOS 14 (Apple silicon) with gfortran 16, all 61 of EPA's test cases run; 164 of 205 reference files are
 identical and the rest are within 0.2% of each file's peak value ([COMPATIBILITY.md](COMPATIBILITY.md)).
@@ -95,9 +96,12 @@ while m.get_current_time() < m.get_end_time():
 m.finalize()                                  # AERMOD writes its tables and output files
 ```
 
-Two grids of points in AERMOD's coordinates (m): the receptors (grid 0) and the sources (grid 1). Runs that read
-hourly background ozone or NOx files for the NO2 options also have a grid of their sectors (`vector`, one node per
-sector): ozone is grid 2, NOx grid 3.
+Grids of points in AERMOD's coordinates (m): the receptors (grid 0), the sources (grid 1), and the sources whose
+emissions AERMOD takes as a rate (grid 4: point, volume and buoyant line sources), per unit area (grid 5: area,
+polygon, circular, open pit and `LINE` sources) and per unit length (grid 6: `RLINE`, `RLINEXT`), each when the run
+has sources of that kind, so that every emission variable has one unit. Runs that read hourly background ozone or NOx
+files for the NO2 options also have a grid of their sectors (`vector`, one node per sector): ozone is grid 2, NOx
+grid 3.
 
 | Variable | Grid | Units | |
 |---|---|---|---|
@@ -105,11 +109,13 @@ sector): ozone is grid 2, NOx grid 3.
 | `land_surface_pollutant__deposition_mass_per_area:<group>` | receptors | AERMOD's (g/m² over the hour by default) | total deposition, with `DEPOS` |
 | `land_surface_pollutant__dry_deposition_mass_per_area:<group>`, `..._wet_...` | receptors | as above | with `DDEP`, `WDEP` |
 | `land_surface__elevation`, `receptor__hill_height_scale`, `receptor__flagpole_height` | receptors | m | |
-| `source_pollutant__emission_rate` | sources | g/s (g/s/m² for area, open pit and `LINE` sources; g/s/m for `RLINE`) | input and output |
+| `source_pollutant__emission_rate` | rate sources (grid 4) | g s-1 | input and output |
+| `source_pollutant__emission_rate_per_area` | area sources (grid 5) | g s-1 m-2 | input and output |
+| `source_pollutant__emission_rate_per_length` | `RLINE` sources (grid 6) | g s-1 m-1 | input and output |
 | `source_flue_gas__exit_temperature` | sources | K | input and output; `POINT` sources only |
 | `source_flue_gas__exit_speed` | sources | m/s | input and output; `POINT` sources only |
 | `atmosphere_ozone__background_concentration` | ozone sectors (grid 2) | the hourly file's (ppb, ppm, ug m-3) | input and output; runs with an hourly ozone file for an NO2 option |
-| `atmosphere_nitrogen~oxides__background_concentration` | NOx sectors (grid 3) | the hourly file's, as NO2 | input and output; GRSM runs with an hourly NOx file |
+| `atmosphere_nitrogen~oxides__background_concentration` | NOx sectors (grid 3) | the hourly file's (as NO2) | input and output; GRSM runs with an hourly NOx file |
 
 Values read after an update are AERMOD's own for the hour just done, to the bit. A value set applies to the next
 hour only, as a line of AERMOD's hourly emissions file would; NaN leaves a source to AERMOD. Background ozone and
@@ -181,6 +187,7 @@ tools/run_epa_cases.sh build/stock/aermod tests/epa build/epa
 python3 -I tools/compare_epa_cases.py tests/epa/reference build/epa build/epa/compare.tsv --fail-above 0.002
 python3 -I tools/check_exchange.py build/stock/aermod build/exchange/aermod tests/epa build/check_exchange
 uv run pytest                         # the package's tests, against both builds
+uv run python tools/bmi_conformance.py grsm   # CSDMS's BMI tests on one of EPA's cases (aertest, testgas, olm, pvmrm)
 ```
 
 EPA's full test suite (489 MB) is at
