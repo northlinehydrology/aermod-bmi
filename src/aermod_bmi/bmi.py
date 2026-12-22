@@ -19,12 +19,13 @@ sector (``O3SECTOR``, ``NOXSECTR``; one sector when the input has none):
 - grid 3, the NOx sectors, when a GRSM run reads an hourly NOx file (``NOX_FILE``).
 
 Outputs on the receptors are the hour's values for each output type and source group, one variable each, named
-``<quantity>:<group>`` (for example ``air_pollutant__mass_concentration:ALL``). They are AERMOD's own 1-hour
-values to the bit, in AERMOD's output units, with background for groups that have it. Values read after an update
-are those of the hour just done.
+``<quantity>:<group>`` (for example ``atmosphere_air_pollutant__mass_concentration:ALL``). They are AERMOD's own
+1-hour values to the bit, in AERMOD's output units, with background for groups that have it. Values read after an
+update are those of the hour just done.
 
 Inputs on the sources are their emissions, one variable for each of AERMOD's emission units, so that each has
-one: ``source_pollutant__emission_rate`` on grid 4, ``..._per_area`` on grid 5 and ``..._per_length`` on grid 6;
+one: ``source_pollutant__emission_rate`` on grid 4, ``source_pollutant__emission_mass_flux`` on grid 5 and
+``source_pollutant__mass-per-length_emission_rate`` on grid 6;
 and each ``POINT`` source's exit temperature and velocity, on grid 1.
 A value set between updates applies to the next hour only; after it AERMOD goes back to its own inputs (its source
 parameters or its hourly emissions file). NaN in a value set leaves that source as it is. Read back, these give the
@@ -65,17 +66,17 @@ GRID_AREA = 5             # ... per unit area, g s-1 m-2
 GRID_LENGTH = 6           # ... per unit length, g s-1 m-1
 
 # AERMOD's output types (OUTTYP) and their quantities
-OUTPUTS = {"CONC": "air_pollutant__mass_concentration",
-           "DEPOS": "land_surface_pollutant__deposition_mass_per_area",
-           "DDEP": "land_surface_pollutant__dry_deposition_mass_per_area",
-           "WDEP": "land_surface_pollutant__wet_deposition_mass_per_area"}
+OUTPUTS = {"CONC": "atmosphere_air_pollutant__mass_concentration",
+           "DEPOS": "land_surface_pollutant__one-hour_time_integral_of_deposition_mass_flux",
+           "DDEP": "land_surface_pollutant__one-hour_time_integral_of_dry_deposition_mass_flux",
+           "WDEP": "land_surface_pollutant__one-hour_time_integral_of_wet_deposition_mass_flux"}
 
 # source inputs: BMI name, exchange name
 EMISSION = "source_pollutant__emission_rate"
-EMISSION_AREA = "source_pollutant__emission_rate_per_area"
-EMISSION_LENGTH = "source_pollutant__emission_rate_per_length"
-EXIT_TEMPERATURE = "source_flue_gas__exit_temperature"
-EXIT_SPEED = "source_flue_gas__exit_speed"
+EMISSION_AREA = "source_pollutant__emission_mass_flux"
+EMISSION_LENGTH = "source_pollutant__mass-per-length_emission_rate"
+EXIT_TEMPERATURE = "source_exit_flue-gas__temperature"
+EXIT_SPEED = "source_exit_flue-gas_flow__speed"
 SOURCE_INPUTS = {EMISSION: "emission_rate", EMISSION_AREA: "emission_rate", EMISSION_LENGTH: "emission_rate",
                  EXIT_TEMPERATURE: "exit_temperature", EXIT_SPEED: "exit_velocity"}
 # AERMOD takes each source's emissions in one of three units by its type (inp.EMISSION_UNITS); one variable for
@@ -84,8 +85,8 @@ EMISSION_KINDS = {"g s-1": (EMISSION, GRID_RATE), "g s-1 m-2": (EMISSION_AREA, G
                   "g s-1 m-1": (EMISSION_LENGTH, GRID_LENGTH)}
 
 # background inputs by sector: BMI name, exchange name, grid
-OZONE = "atmosphere_ozone__background_concentration"
-NOX = "atmosphere_nitrogen~oxides__background_concentration"
+OZONE = "atmosphere_air_ozone~background__concentration"
+NOX = "atmosphere_air_nox-as-nitrogen-dioxide~background__concentration"
 SECTOR_INPUTS = {OZONE: ("ozone", GRID_OZONE), NOX: ("nox", GRID_NOX)}
 INPUTS = {**SOURCE_INPUTS, **{k: v[0] for k, v in SECTOR_INPUTS.items()}}
 # AERMOD's labels for a background file's units
@@ -94,7 +95,7 @@ FILE_UNITS = {"PPB": "ppb", "PPM": "ppm", "UG/M3": "ug m-3"}
 # receptor outputs that don't change: BMI name, exchange name, units
 RECEPTOR_STATIC = {"land_surface__elevation": ("receptor_elevation", "m"),
                    "receptor__hill_height_scale": ("receptor_hill_height", "m"),
-                   "receptor__flagpole_height": ("receptor_flagpole", "m")}
+                   "receptor__above-ground_height": ("receptor_flagpole", "m")}
 
 
 def find_executable(given: str | os.PathLike | None = None) -> Path:
@@ -515,7 +516,7 @@ class AermodBmi(Bmi):
 
     def get_grid_z(self, grid: int, z: np.ndarray) -> np.ndarray:
         raise NotImplementedError("the grids are 2-D; receptor heights are variables (land_surface__elevation, "
-                                  "receptor__flagpole_height)")
+                                  "receptor__above-ground_height)")
 
     def get_grid_shape(self, grid, shape):
         raise NotImplementedError("unstructured points")

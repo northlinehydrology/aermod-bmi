@@ -12,7 +12,7 @@ from aermod_bmi import AermodBmi, ExchangeError
 
 from conftest import make_case, masked, output_files, write_config
 
-CONC = "air_pollutant__mass_concentration:ALL"
+CONC = "atmosphere_air_pollutant__mass_concentration:ALL"
 Q = "source_pollutant__emission_rate"
 
 fork_only = pytest.mark.skipif(sys.platform == "win32", reason="branching needs fork")

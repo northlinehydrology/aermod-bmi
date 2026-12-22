@@ -12,10 +12,10 @@ from aermod_bmi import AermodBmi, ExchangeError
 
 from conftest import make_case, masked, output_files, run_stock, write_config
 
-CONC = "air_pollutant__mass_concentration:ALL"
+CONC = "atmosphere_air_pollutant__mass_concentration:ALL"
 Q = "source_pollutant__emission_rate"
-TS = "source_flue_gas__exit_temperature"
-VS = "source_flue_gas__exit_speed"
+TS = "source_exit_flue-gas__temperature"
+VS = "source_exit_flue-gas_flow__speed"
 
 
 def start(exe, work, name) -> AermodBmi:
@@ -103,8 +103,9 @@ def test_stepped_run_matches_stock(exchange_exe, stock_exe, tmp_path, name):
         assert np.allclose([float(p[2]) for p in plot], peak, rtol=0, atol=5.1e-6)
     else:
         assert {n.split(":")[0] for n in hours[0] if ":" in n} == {
-            "air_pollutant__mass_concentration", "land_surface_pollutant__dry_deposition_mass_per_area",
-            "land_surface_pollutant__wet_deposition_mass_per_area"}
+            "atmosphere_air_pollutant__mass_concentration",
+            "land_surface_pollutant__one-hour_time_integral_of_dry_deposition_mass_flux",
+            "land_surface_pollutant__one-hour_time_integral_of_wet_deposition_mass_flux"}
 
 
 def test_a_set_applies_to_the_next_hour_only(exchange_exe, tmp_path):
@@ -230,7 +231,7 @@ def test_initialize_from_an_input_file(exchange_exe, tmp_path, monkeypatch):
     m.initialize(str(work / "inputs" / "testgas.inp"))
     assert m.output_file == work / "inputs" / "testgas.out"
     assert m.get_end_time() == 6.0
-    assert m.get_var_units("land_surface_pollutant__dry_deposition_mass_per_area:ALL") == "ug m-2"
+    assert m.get_var_units("land_surface_pollutant__one-hour_time_integral_of_dry_deposition_mass_flux:ALL") == "ug m-2"
     m.update_until(6)
     m.finalize()
     assert (work / "inputs" / "testgas.out").exists()
@@ -266,11 +267,11 @@ def test_mixed_source_types_and_no_op_updates(exchange_exe, tmp_path):
                               "   SRCPARAM  AREA1  0.001  2.0  50.0  50.0\n" + text[i:])
     m = start(exchange_exe, work, "aertest")
     try:
-        qa = "source_pollutant__emission_rate_per_area"
+        qa = "source_pollutant__emission_mass_flux"
         assert (m.get_var_units(Q), m.get_var_units(qa)) == ("g s-1", "g s-1 m-2")
         assert (m.get_var_grid(Q), m.get_var_grid(qa)) == (4, 5)
         assert (m.get_grid_object_names(4), m.get_grid_object_names(5)) == (["STACK1"], ["AREA1"])
-        assert "source_pollutant__emission_rate_per_length" not in m.get_input_var_names()
+        assert "source_pollutant__mass-per-length_emission_rate" not in m.get_input_var_names()
         x = np.empty(1)
         assert m.get_grid_x(5, x)[0] == 100.0
         m.update_until(0)
