@@ -21,6 +21,11 @@ ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "standard-names.md"
 REGISTRY = ROOT / "tests" / "data" / "csdms_names.txt"
 
+# The docs page is in the checkout, not the wheel: tools/check_wheel.py copies only tests/ next to the installed
+# package, so there these checks are skipped (CI runs them on the checkout).
+if not DOC.exists():
+    pytest.skip(f"{DOC} is not here (tests run outside the checkout)", allow_module_level=True)
+
 # CSDMS Standard Names grammar (csdms/standard_names_registry README, standard_names package)
 CSN = re.compile(r"^[a-z]([a-zA-Z0-9~-]|_(?!_))*(__)[a-z0-9]([a-z0-9~-]|_(?!_))*[a-z0-9]$")
 GROUP = ":<group>"
