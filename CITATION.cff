@@ -4,6 +4,7 @@ title: "aermod-bmi: EPA's AERMOD stepped one hour at a time through the Basic Mo
 type: software
 version: 0.3.0
 date-released: 2026-12-22
+doi: 10.5281/zenodo.25002769
 authors:
   - family-names: Sommerlot
     given-names: Andrew

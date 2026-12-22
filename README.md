@@ -2,6 +2,7 @@
 
 [![test](https://github.com/northlinehydrology/aermod-bmi/actions/workflows/test.yml/badge.svg)](https://github.com/northlinehydrology/aermod-bmi/actions/workflows/test.yml)
 [![PyPI](https://img.shields.io/pypi/v/aermod-bmi)](https://pypi.org/project/aermod-bmi/)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25002769.svg)](https://doi.org/10.5281/zenodo.25002769)
 
 A Basic Model Interface ([BMI 2.0](https://bmi.readthedocs.io), CSDMS) for AERMOD, EPA's preferred model for
 dispersion near a source (40 CFR 51, Appendix W). Stock AERMOD stepped one hour at a time under outside control:
@@ -10,7 +11,7 @@ emissions in, concentrations and deposition out, with output identical to an unp
 **aermod-bmi is not affiliated with or endorsed by the U.S. Environmental Protection Agency.** It is named for
 AERMOD so that people looking for that model can find it, and it will be renamed if EPA asks.
 
-**Status:** 0.3.0, released 2026-12-22 ([PyPI](https://pypi.org/project/aermod-bmi/)), alpha: the interface may
+**Status:** 0.3.0, released 2026-12-22 ([PyPI](https://pypi.org/project/aermod-bmi/), [Zenodo](https://doi.org/10.5281/zenodo.25002769)), alpha: the interface may
 still change. It works with AERMOD 26135. [docs/feasibility.md](docs/feasibility.md) reads that version's source and
 finds a faithful wrapper possible, with conditions. What it has:
 
