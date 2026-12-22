@@ -147,6 +147,12 @@ have written unbranched, file for file.
 Beyond BMI: `date` (the last hour, YYYYMMDDHH), `calm`, `missing`, `source_names`, `source_types`, `groups`,
 `output_types`, `hourly_values()` (every type, group and receptor at once) and `get_grid_object_names(1)`.
 
+### Standard names
+
+Variable names follow the CSDMS Standard Names rules. The registry was last updated in 2016, so all but one
+(`land_surface__elevation`) are new names built by the rules. [docs/standard-names.md](docs/standard-names.md) lists
+each name with its status, AERMOD's variable and its meaning, and a test holds that table to the BMI.
+
 ## Meteorology from a study's own weather
 
 A coupled study runs every model on one weather record. `aermod_bmi.aermet` writes AERMET's ONSITE inputs from an
