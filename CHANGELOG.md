@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-22)
 
 - **Breaking:** the BMI variables take CSDMS Standard Names, one name per quantity across Northline's BMI wrappers
   (docs/standard-names.md). The `:<group>` suffix stays. Renamed:
