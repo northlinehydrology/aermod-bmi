@@ -1,7 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (unreleased)
 
+- **Breaking:** the BMI variables take CSDMS Standard Names, one name per quantity across Northline's BMI wrappers
+  (docs/standard-names.md). The `:<group>` suffix stays. Renamed:
+  - `air_pollutant__mass_concentration` -> `atmosphere_air_pollutant__mass_concentration`
+  - `land_surface_pollutant__deposition_mass_per_area`, `..._dry_...`, `..._wet_...` ->
+    `land_surface_pollutant__one-hour_time_integral_of_deposition_mass_flux`, `..._dry_...`, `..._wet_...`
+  - `receptor__flagpole_height` -> `receptor__above-ground_height`
+  - `source_pollutant__emission_rate_per_area` -> `source_pollutant__emission_mass_flux`
+  - `source_pollutant__emission_rate_per_length` -> `source_pollutant__mass-per-length_emission_rate`
+  - `source_flue_gas__exit_temperature` -> `source_exit_flue-gas__temperature`
+  - `source_flue_gas__exit_speed` -> `source_exit_flue-gas_flow__speed`
+  - `atmosphere_ozone__background_concentration` -> `atmosphere_air_ozone~background__concentration`
+  - `atmosphere_nitrogen~oxides__background_concentration` ->
+    `atmosphere_air_nox-as-nitrogen-dioxide~background__concentration`
+
+  `land_surface__elevation`, `receptor__hill_height_scale` and `source_pollutant__emission_rate` keep their names.
 - **Breaking:** emissions are three variables, one for each unit AERMOD takes them in, so that each has one unit, as
   BMI asks: `source_pollutant__emission_rate` (g s-1) on grid 4, the point, volume and buoyant line sources;
   `source_pollutant__emission_mass_flux` (g s-1 m-2) on grid 5, the area, polygon, circular, open pit and `LINE`
