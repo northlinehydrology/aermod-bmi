@@ -4,8 +4,8 @@
 
 - **Breaking:** emissions are three variables, one for each unit AERMOD takes them in, so that each has one unit, as
   BMI asks: `source_pollutant__emission_rate` (g s-1) on grid 4, the point, volume and buoyant line sources;
-  `source_pollutant__emission_rate_per_area` (g s-1 m-2) on grid 5, the area, polygon, circular, open pit and `LINE`
-  sources; and `source_pollutant__emission_rate_per_length` (g s-1 m-1) on grid 6, `RLINE` and `RLINEXT`. Each is
+  `source_pollutant__emission_mass_flux` (g s-1 m-2) on grid 5, the area, polygon, circular, open pit and `LINE`
+  sources; and `source_pollutant__mass-per-length_emission_rate` (g s-1 m-1) on grid 6, `RLINE` and `RLINEXT`. Each is
   there when the run has sources of that kind. `source_pollutant__emission_rate` was on grid 1 with every source,
   and on a run with more than one kind its units were `g s-1 | g s-1 m-2 (by source type)`. Grid 1 keeps every
   source, with the exit temperature and speed.

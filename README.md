@@ -87,7 +87,7 @@ from aermod_bmi import AermodBmi
 
 m = AermodBmi()
 m.initialize("case/inputs/plant.inp")         # an AERMOD input file, or a TOML config (AermodBmi.initialize)
-conc = "air_pollutant__mass_concentration:ALL"
+conc = "atmosphere_air_pollutant__mass_concentration:ALL"
 q = "source_pollutant__emission_rate"
 while m.get_current_time() < m.get_end_time():
     m.set_value_at_indices(q, [0], [250.0])   # g/s from the first source, for the next hour only
@@ -105,17 +105,17 @@ grid 3.
 
 | Variable | Grid | Units | |
 |---|---|---|---|
-| `air_pollutant__mass_concentration:<group>` | receptors | AERMOD's (µg/m³ by default) | the hour's value, one variable per source group |
-| `land_surface_pollutant__deposition_mass_per_area:<group>` | receptors | AERMOD's (g/m² over the hour by default) | total deposition, with `DEPOS` |
-| `land_surface_pollutant__dry_deposition_mass_per_area:<group>`, `..._wet_...` | receptors | as above | with `DDEP`, `WDEP` |
-| `land_surface__elevation`, `receptor__hill_height_scale`, `receptor__flagpole_height` | receptors | m | |
+| `atmosphere_air_pollutant__mass_concentration:<group>` | receptors | AERMOD's (µg/m³ by default) | the hour's value, one variable per source group |
+| `land_surface_pollutant__one-hour_time_integral_of_deposition_mass_flux:<group>` | receptors | AERMOD's (g/m² over the hour by default) | total deposition, with `DEPOS` |
+| `land_surface_pollutant__one-hour_time_integral_of_dry_deposition_mass_flux:<group>`, `..._wet_deposition_...` | receptors | as above | with `DDEP`, `WDEP` |
+| `land_surface__elevation`, `receptor__hill_height_scale`, `receptor__above-ground_height` | receptors | m | |
 | `source_pollutant__emission_rate` | rate sources (grid 4) | g s-1 | input and output |
-| `source_pollutant__emission_rate_per_area` | area sources (grid 5) | g s-1 m-2 | input and output |
-| `source_pollutant__emission_rate_per_length` | `RLINE` sources (grid 6) | g s-1 m-1 | input and output |
-| `source_flue_gas__exit_temperature` | sources | K | input and output; `POINT` sources only |
-| `source_flue_gas__exit_speed` | sources | m/s | input and output; `POINT` sources only |
-| `atmosphere_ozone__background_concentration` | ozone sectors (grid 2) | the hourly file's (ppb, ppm, ug m-3) | input and output; runs with an hourly ozone file for an NO2 option |
-| `atmosphere_nitrogen~oxides__background_concentration` | NOx sectors (grid 3) | the hourly file's (as NO2) | input and output; GRSM runs with an hourly NOx file |
+| `source_pollutant__emission_mass_flux` | area sources (grid 5) | g s-1 m-2 | input and output |
+| `source_pollutant__mass-per-length_emission_rate` | `RLINE` sources (grid 6) | g s-1 m-1 | input and output |
+| `source_exit_flue-gas__temperature` | sources | K | input and output; `POINT` sources only |
+| `source_exit_flue-gas_flow__speed` | sources | m/s | input and output; `POINT` sources only |
+| `atmosphere_air_ozone~background__concentration` | ozone sectors (grid 2) | the hourly file's (ppb, ppm, ug m-3) | input and output; runs with an hourly ozone file for an NO2 option |
+| `atmosphere_air_nox-as-nitrogen-dioxide~background__concentration` | NOx sectors (grid 3) | the hourly file's (as NO2) | input and output; GRSM runs with an hourly NOx file |
 
 Values read after an update are AERMOD's own for the hour just done, to the bit. A value set applies to the next
 hour only, as a line of AERMOD's hourly emissions file would; NaN leaves a source to AERMOD. Background ozone and
