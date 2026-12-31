@@ -1,6 +1,7 @@
 # aermod-bmi
 
 [![test](https://github.com/northlinehydrology/aermod-bmi/actions/workflows/test.yml/badge.svg)](https://github.com/northlinehydrology/aermod-bmi/actions/workflows/test.yml)
+[![nightly](https://github.com/northlinehydrology/aermod-bmi/actions/workflows/nightly.yml/badge.svg)](https://github.com/northlinehydrology/aermod-bmi/actions/workflows/nightly.yml)
 [![PyPI](https://img.shields.io/pypi/v/aermod-bmi)](https://pypi.org/project/aermod-bmi/)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25002769.svg)](https://doi.org/10.5281/zenodo.25002769)
 
